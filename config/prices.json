@@ -1,10 +1,14 @@
 {
   "_doc": "USD per million tokens, standard API rates (what the sessions would cost without a subscription). input = uncached input; cacheWrite = 5 min (Claude) or 30 min (OpenAI) write; cacheWrite1h = Claude 1 h write; long = rates for a request whose prompt is above `above` tokens; fast = multiplier for Claude fast mode (usage.speed = fast). Claude writes: 1.25x input (5 min), 2x (1 h). Models matched exactly, else by the longest key the model id starts with. Update by hand.",
-  "checked": "2026-11-08",
+  "checked": "2026-12-17",
   "sources": [
     "https://platform.claude.com/docs/en/about-claude/pricing",
-    "https://developers.openai.com/api/docs/pricing"
+    "https://developers.openai.com/api/docs/pricing",
+    "https://aistudio.google.com/docs/pricing (Gemini 4 Hydrogen, Standard, paid, read 2026-12-17: thinking included in output, implicit caching only, flat over the context)",
+    "Mistral Medium 3.5 $1.50 / $7.50, Devstral Small $0.10 / $0.30: secondary listings (benchlm.ai/mistral/api-pricing, tokencost.app), official page mistral.ai/pricing not read, 2026-12-17",
+    "GLM-5.3-Flash $0.15 / $0.50, cache hit $0.03 (Z.ai API): secondary listings (requesty.ai, mercatus-ai.com), official page not read, 2026-12-17"
   ],
+  "_free": "17/12: Vibe (GLM 5.3 Flash, free plan) and Antigravity (Gemini 4 Hydrogen, free plan) are priced at the public API rate of the same model: what the sessions would cost without a free plan. `local` = Vibe through llama.cpp on the Mac: 0. Mistral cache price not published: cacheRead = input (no discount assumed). Gemini 4 cache writes cost 1.25x input from 2027-01-12: not counted (agy reports none).",
   "webSearchPer1k": 10,
   "_eur": "eurPerUsd: euros for one dollar, fixed by hand (no network call). 1 EUR = 1.102 USD on 2026-11-13 (Trading Economics close 1.1017, Yahoo Finance 1.1050).",
   "eurPerUsd": 0.907,
@@ -46,6 +50,11 @@
       "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5,
       "long": { "above": 272000, "input": 4, "output": 15, "cacheRead": 0.4, "cacheWrite": 5 }
     },
-    "gpt-5.3-codex": { "input": 1.75, "output": 14, "cacheRead": 0.175, "cacheWrite": 1.75 }
+    "gpt-5.3-codex": { "input": 1.75, "output": 14, "cacheRead": 0.175, "cacheWrite": 1.75 },
+    "gemini-4-hydrogen": { "input": 1.5, "output": 7.5, "cacheRead": 0.075, "cacheWrite": 1.5 },
+    "zai-glm-5-3-flash": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0.15 },
+    "mistral-medium-3.5": { "input": 1.5, "output": 7.5, "cacheRead": 1.5, "cacheWrite": 1.5 },
+    "devstral-small": { "input": 0.1, "output": 0.3, "cacheRead": 0.1, "cacheWrite": 0.1 },
+    "local": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
   }
 }

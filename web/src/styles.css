@@ -709,6 +709,14 @@ footer {
 .newproject .np-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .newproject .np-nature { display: inline-flex; gap: 6px; }
 .newproject .np-statut { flex: 1 1 180px; min-width: 0; }
+.newproject .np-folder { display: grid; gap: 6px; }
+.newproject .np-folder .np-row .btn { margin: 0; }
+.newproject .np-chosen { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: 12px; }
+.newproject .np-chosen .fname { font-weight: 700; }
+.newproject .np-chosen .fpath { font: 400 11.5px/1.35 var(--mono); color: var(--muted); flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.newproject .np-chosen .btn { margin: 0; }
+.newproject .np-link { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--muted); text-decoration: underline; cursor: pointer; }
+.newproject .np-hint { margin: 0; }
 .newproject .np-err { margin: -4px 0 0; font: 400 12px/1.35 var(--mono); color: var(--orange-text); }
 .newproject .np-meta { margin: 0; font: 400 11.5px/1.45 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .newproject .np-meta code, .brief .pmeta code { font: inherit; color: var(--ink); }

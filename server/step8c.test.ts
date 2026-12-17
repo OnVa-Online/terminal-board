@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Plan step 2 (8c): create a project, answer the brief question. A throwaway vault that is its own git repo.
@@ -10,7 +10,7 @@ const vault = mkdtempSync(join(tmpdir(), "tb-vault8c-"));
 process.env.TB_VAULT = vault;
 process.env.TB_DATA_DIR = mkdtempSync(join(tmpdir(), "tb-data8c-"));
 
-const { checkProjectName, etatSlug, briefQuestion, cleanAnswer, readAnswers } = await import("./projectcreate.ts");
+const { checkProjectName, checkFolder, etatSlug, briefQuestion, cleanAnswer, readAnswers } = await import("./projectcreate.ts");
 const { VaultWriter } = await import("./vaultwrite.ts");
 const { readKanbanFiles } = await import("./collectors/kanban.ts");
 const { readBriefQuestion } = await import("./collectors/brief.ts");
@@ -30,7 +30,8 @@ const today = localDay();
 put("CLAUDE.md", "# Vault\n\n## Projets\n\n**Agence**\n- `Mairie de Val-Fleuri/` — [[Mairie de Val-Fleuri]] : client.\n\n## Conventions\n");
 put("CHANGELOG.md", "# CHANGELOG\n\n## 2026-11-12 — claude-code\n- Action : create — Projects/Mairie de Val-Fleuri/Mairie de Val-Fleuri.md\n- Raison : test\n");
 put("Projects/Mairie de Val-Fleuri/Mairie de Val-Fleuri.md", "---\ndate: 2026-10-01\nproject: Mairie de Val-Fleuri\nstatut: actif\nsource: manuel\ntags: []\n---\n\n# Mairie\n");
-put("Projects/Terminal Board/Terminal Board.md", "---\ndate: 2026-11-04\nproject: Terminal Board\nstatut: actif\nsource: manuel\ntags: []\n---\n\n# Terminal Board\n");
+// The repo's web/ folder is cited by this entry note: a folder already held by a project.
+put("Projects/Terminal Board/Terminal Board.md", `---\ndate: 2026-11-04\nproject: Terminal Board\nstatut: actif\nsource: manuel\ntags: []\n---\n\n# Terminal Board\n\n## Chemins\n\n- Page : \`${join(import.meta.dirname, "..", "web")}\`\n`);
 put("Superviseur/projets/etat-revue-lisiere.md", "---\ndate: 2026-10-22\nproject: Revue Lisière\ntype: etat-projet\nnature: perso\nfocus: false\n---\n\n# État\n");
 put("Memory/Decisions/261113_plan-board-vault-manager.md", "---\ndate: 2026-11-13\nproject:\nsource: claude-code\ntags: []\n---\n\n# Plan\n");
 put("Stack/Ghostty.md", "---\ndate: 2026-11-04\nproject:\nsource: claude-code\ntags: []\n---\n\n# Ghostty\n");
@@ -220,4 +221,78 @@ test("answerBrief: refused when the brief changed, for another day, or empty", a
   assert.equal(stale.ok, false);
   assert.equal((stale as { status: number }).status, 409);
   assert.equal(commits(), before);
+});
+
+// 17/12: optional folder linked at creation, cited under « Chemins » of the entry note.
+test("checkFolder: ~ and absolute forms, pasted quotes and escaped spaces, refusals", () => {
+  const h = "/Users/x";
+  assert.equal(checkFolder("", h), null);
+  assert.equal(checkFolder("   ", h), null);
+  assert.deepEqual(checkFolder("~/Projects/cafe/", h), { ok: true, abs: "/Users/x/Projects/cafe", shown: "~/Projects/cafe" });
+  assert.deepEqual(checkFolder("'/Users/x/Sites/mon site'", h), { ok: true, abs: "/Users/x/Sites/mon site", shown: "~/Sites/mon site" });
+  assert.deepEqual(checkFolder("/Users/x/Sites/mon\\ site", h), { ok: true, abs: "/Users/x/Sites/mon site", shown: "~/Sites/mon site" });
+  const drive = "~/Library/CloudStorage/G/My Drive/WORK/CLIENTS/Café";
+  assert.equal(checkFolder(drive, h)?.ok, true);
+  for (const bad of ["~/Sites", "~", "/Users/x", "~/Library/CloudStorage/G/My Drive/WORK/CLIENTS", "/tmp/foo/bar", "Projects/cafe", "~/a/../b/c", "~/a/`b`", "~/a/b\nc", "/Users/xy/a/b"]) {
+    assert.equal(checkFolder(bad, h)?.ok, false, bad);
+  }
+});
+
+test("createProject with a folder: cited in the entry note, resolved at once; refusals write nothing", async () => {
+  const board = newBoard();
+  const resolver = (board as unknown as { projects: { resolve(p: string): string | null } }).projects;
+  const before = commits();
+  const refused = [
+    { folder: "/tmp/tb-nope/x" }, // outside home
+    { folder: "~/Sites" }, // too general
+    { folder: join(homedir(), "tb-missing-folder-17-12", "x") }, // missing
+    { folder: join(import.meta.dirname, "..", "web") }, // cited by the Terminal Board entry note
+  ];
+  for (const r of refused) {
+    const res = await board.createProject({ name: "Studio Lin", nature: "client", statut: "actif", ...r });
+    assert.equal(res.ok, false, r.folder);
+  }
+  assert.equal(commits(), before);
+  assert.equal(existsSync(join(vault, "Projects/Studio Lin")), false);
+
+  const dir = join(homedir(), "Library", "Caches");
+  if (!existsSync(dir)) return; // not on this Mac: the pure checks above still ran
+  const res = await board.createProject({ name: "Studio Lin", nature: "client", statut: "actif", folder: "~/Library/Caches/" });
+  assert.equal(res.ok, true, JSON.stringify(res));
+  assert.match(res.message!, /dossier ~\/Library\/Caches relié/);
+  assert.match(read("Projects/Studio Lin/Studio Lin.md"), /\n## Chemins\n\n- Dossier : `~\/Library\/Caches` \(relié depuis le board/);
+  assert.match(git("log", "-1", "--format=%s"), /, dossier ~\/Library\/Caches$/);
+  assert.equal(resolver.resolve(join(dir, "sub", "deeper")), "Studio Lin");
+  // Already held by Studio Lin now.
+  const again = await board.createProject({ name: "Studio Lin Bis", nature: "client", statut: "actif", folder: dir });
+  assert.equal(again.ok, false);
+  assert.match(again.message!, /déjà relié au projet Studio Lin/);
+});
+
+test("pickFolder: path, cancel, timeout, failure, one dialog at a time", async () => {
+  const { pickFolder } = await import("./picker.ts");
+  const ok = (stdout: string) => async () => ({ code: 0, stdout, stderr: "", timedOut: false });
+  assert.deepEqual(await pickFolder(ok("/Users/x/Projects/cafe/\n")), { ok: true, path: "/Users/x/Projects/cafe/" });
+  const cancel = await pickFolder(async () => ({ code: 1, stdout: "", stderr: "execution error: User canceled. (-128)", timedOut: false }));
+  assert.equal(cancel.ok === false && cancel.error, "cancelled");
+  const late = await pickFolder(async () => ({ code: 1, stdout: "", stderr: "", timedOut: true }));
+  assert.equal(late.ok === false && late.error, "cancelled");
+  const fail = await pickFolder(async () => ({ code: 1, stdout: "", stderr: "not allowed (-1743)", timedOut: false }));
+  assert.equal(fail.ok === false && fail.error, "failed");
+  let release!: () => void;
+  const first = pickFolder(() => new Promise((r) => (release = () => r({ code: 0, stdout: "/Users/x/a/b\n", stderr: "", timedOut: false }))));
+  const second = await pickFolder(ok("/Users/x/c/d"));
+  assert.equal(second.ok === false && second.error, "busy");
+  release();
+  assert.equal((await first).ok, true);
+  assert.equal((await pickFolder(ok("/Users/x/c/d"))).ok, true, "free again after the first one");
+});
+
+test("Board.linkFolder: what « Choisir un dossier… » says before the click", () => {
+  const board = newBoard();
+  assert.equal(board.linkFolder(""), null);
+  assert.equal(board.linkFolder("~/Sites")?.ok, false);
+  const owned = board.linkFolder(join(import.meta.dirname, "..", "web"));
+  assert.equal(owned?.ok, false);
+  assert.match((owned as { message: string }).message, /déjà relié au projet Terminal Board/);
 });

@@ -156,6 +156,24 @@ export class ProjectResolver {
     return this.manual.find((e) => isWithin(p, e.path))?.project ?? null;
   }
 
+  /**
+   * Project that already holds exactly this folder (17/12, folder linked at creation): config/projects.json
+   * (the folder or an ancestor: it wins over any note), the vault, or a note that cites this very folder.
+   * A note citing only an ancestor does not count: the most specific folder wins in `compute`.
+   */
+  folderOwner(pathRaw: string): string | null {
+    this.ensureFresh();
+    const folder = nfc(pathRaw).replace(/\/+$/, "");
+    const manual = this.manual.find((e) => isWithin(folder, e.path));
+    if (manual) return manual.project;
+    if (isWithin(folder, this.vault)) return "Vault";
+    for (const tier of ["entry", "all"] as const) {
+      const n = this.notes.find((note) => countMentions(note[tier], folder) > 0);
+      if (n) return n.project;
+    }
+    return null;
+  }
+
   private compute(cwd: string): string | null {
     const manual = this.manual.find((e) => isWithin(cwd, e.path));
     if (manual) return manual.project;

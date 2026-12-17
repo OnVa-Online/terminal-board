@@ -32,6 +32,16 @@ La question du jour et les propositions d'un agent « Manager » (voir plus bas)
 
 ![Vue Planifier](docs/screenshots/planifier.png)
 
+#### Créer un projet
+
+« + Nouveau projet », dans le kanban ouvert : un nom, client ou perso, un statut, une phrase et une première tâche facultatives, et **un dossier facultatif**. « Choisir un dossier… » ouvre la fenêtre de choix de dossier de macOS, sur l'écran du Mac (le bouton n'apparaît pas sur le téléphone). Les pastilles proposent les dossiers des terminaux ouverts qui n'appartiennent encore à aucun projet. En dernier recours, on tape le chemin.
+
+![Formulaire « Nouveau projet » : nom, nature, statut, première tâche, et une pastille pour le dossier d'un terminal ouvert sans projet](docs/screenshots/nouveau-projet.png)
+
+Le dossier choisi est cité sous « Chemins » de la note d'entrée : les terminaux ouverts dedans, ou dans ses sous-dossiers, vont tout de suite au nouveau projet. Il est refusé s'il est hors du dossier personnel, trop général (`~/Sites`, `~/Projects`…), introuvable ou déjà relié à un autre projet. La création écrit la note d'entrée, le journal, la note d'état du Manager et une entrée du `CHANGELOG.md`, en un seul commit `[board]`.
+
+![Le même formulaire, dossier choisi : la ligne du bas dit ce qui sera écrit](docs/screenshots/nouveau-projet-dossier.png)
+
 ### Faire
 
 Le projet du moment en grand : minuteur, minutes sur le projet, ailleurs et hors projet, tâches dans l'ordre (cocher « Fait » les passe au journal du projet), sessions du projet, documents récents, prochain rendez-vous. « Ailleurs » signale les autres projets qui ont une session en attente.
@@ -85,6 +95,8 @@ Il **lit**, sans rien modifier :
 | base de Calendrier.app | rendez-vous des 7 prochains jours (comptes Google synchronisés compris) |
 | dossier de travail, dossier de facturation | noms et dates des fichiers seulement, jamais leur contenu |
 | app au premier plan, clavier et souris | temps passé par projet (une minute compte si vous êtes là) |
+
+Le coût est compté pour Claude Code, Codex, Antigravity CLI et Mistral Vibe, au tarif public de l'API de chaque modèle : pour Antigravity et Vibe en offre gratuite, c'est ce que les sessions coûteraient sans elle ; un modèle local compte 0. Pour Mistral Vibe, l'état et les tokens viennent de fichiers qu'un hook de Vibe écrit dans `~/.vibe/vault-log/` (compteurs seulement, jamais de texte) ; ce hook n'est pas fourni ici, et sans lui Vibe n'a ni état ni coût.
 
 Il **écrit** :
 

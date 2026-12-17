@@ -293,6 +293,7 @@ export function Plan({ state, now, onStarted }: { state: BoardState; now: Date; 
       {open && <Kanban
         projects={state.projects}
         terminals={state.terminals}
+        home={state.home}
         now={now}
         week={state.week ?? null}
         drive={state.drive ?? null}

@@ -1,11 +1,13 @@
 import { createReadStream, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { createZstdDecompress } from "node:zlib";
 import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { config } from "../config.ts";
 import { dayOf, mondayOf } from "../timelog.ts";
-import type { TokenCost, UsageState } from "../types.ts";
+import { parseAntigravityHistory } from "./antigravity.ts";
+import type { TokenCost, UsageAgent, UsageState } from "../types.ts";
 
 /**
  * Step 7: tokens of each Claude Code and Codex session, and what they would
@@ -17,6 +19,14 @@ import type { TokenCost, UsageState } from "../types.ts";
  * bytes (offset per file, in memory). Only lines that carry usage are parsed;
  * from them only the model, the counters, the message id, the time and the
  * folder are kept, in memory. No text is kept or written.
+ *
+ * 17/12/2026, Antigravity and Mistral Vibe, same rules (counters, model, time, folder):
+ * - Antigravity: `brain/<conversation>/.system_generated/logs/transcript.jsonl`, from the
+ *   `PLANNER_RESPONSE` steps only `model`, `input_tokens`, `cache_read_tokens`,
+ *   `output_tokens`, `created_at` and `step_index` (never `content` nor `thinking`). Folder:
+ *   `workspace` of `history.jsonl`, joined by `conversationId` (only these two fields kept).
+ * - Vibe: `~/.vibe/vault-log/usage/<session>.jsonl`, one line of counters per model
+ *   response, written by the vault hook (`.tools/vibe-hook.sh`, `post_llm`; no text).
  *
  * Step 9c: `days()` groups the requests into day buckets (agent, project,
  * model, rate class, counters); usagebook.ts writes the finished days to
@@ -166,6 +176,49 @@ export function codexStep(prev: Totals | null, info: Record<string, unknown>, mo
   };
 }
 
+/** Step of an Antigravity transcript with counters → its request. `input_tokens` excludes the cache (checked 17/12). */
+export function antigravityRequest(o: Record<string, unknown>): { step: number | null; at: string; request: Request } | null {
+  if (o.type !== "PLANNER_RESPONSE" || typeof o.model !== "string" || !o.model) return null;
+  const request: Request = {
+    model: o.model,
+    input: num(o.input_tokens),
+    cacheRead: num(o.cache_read_tokens),
+    cacheWrite: 0,
+    cacheWrite1h: 0,
+    output: num(o.output_tokens),
+    prompt: 0,
+    fast: false,
+    webSearches: 0,
+  };
+  request.prompt = request.input + request.cacheRead;
+  if (tokensOf(request) === 0) return null;
+  return { step: typeof o.step_index === "number" ? o.step_index : null, at: typeof o.created_at === "string" ? o.created_at : "", request };
+}
+
+/**
+ * Line of the Vibe hook (one model response) → its request. Vibe counters are nested
+ * like Codex's: cached and written input are part of `input`, reasoning of `output`.
+ */
+export function vibeRequest(o: Record<string, unknown>): { at: string; cwd: string | null; request: Request } | null {
+  const total = num(o.input);
+  const cached = Math.min(num(o.cached), total);
+  const write = Math.min(num(o.cache_write), total - cached);
+  const request: Request = {
+    model: typeof o.model === "string" && o.model ? o.model : "inconnu",
+    input: total - cached - write,
+    cacheRead: cached,
+    cacheWrite: write,
+    cacheWrite1h: 0,
+    output: num(o.output),
+    prompt: total,
+    fast: false,
+    webSearches: 0,
+  };
+  if (tokensOf(request) === 0) return null;
+  const cwd = typeof o.cwd === "string" && o.cwd ? o.cwd.normalize("NFC").replace(/\/+$/, "") || "/" : null;
+  return { at: typeof o.at === "string" ? o.at : "", cwd, request };
+}
+
 // ---------- scanner ----------
 
 const zero = (): TokenCost => ({ tokens: 0, cost: 0, unpriced: 0 });
@@ -175,7 +228,10 @@ function add(to: TokenCost, from: TokenCost) {
   to.unpriced += from.unpriced;
 }
 
-export type Agent = "claude" | "codex";
+export type Agent = UsageAgent;
+/** Folders read; an agent without a folder is not read (tests). */
+export type UsageDirs = { claude: string; codex: string; antigravity?: string; vibe?: string };
+const defaultDirs = (): UsageDirs => ({ claude: config.claudeProjectsDir, codex: config.codexSessionsDir, antigravity: config.antigravityDir, vibe: config.vibeUsageDir });
 /** What a request adds to a day bucket. */
 export type Counters = { input: number; cacheRead: number; cacheWrite: number; cacheWrite1h: number; output: number; webSearches: number };
 const COUNTERS: (keyof Counters)[] = ["input", "cacheRead", "cacheWrite", "cacheWrite1h", "output", "webSearches"];
@@ -218,7 +274,11 @@ type CodexFile = {
   prev: Totals | null;
   entries: Entry[];
 };
-type FileState = ClaudeFile | CodexFile;
+/** Antigravity transcript (session = conversation id) or Vibe hook file (session = root session id). */
+type StepFile = { kind: "antigravity" | "vibe"; offset: number; mtimeMs: number; session: string; lines: number; entries: Map<number, Entry> };
+type FileState = ClaudeFile | CodexFile | StepFile;
+type Found = { kind: "claude" | "codex" | "antigravity" | "vibe"; path: string; session?: string };
+const SAFE_ID = /^[0-9A-Za-z-]{1,80}$/;
 
 const CHUNK = 8 * 1024 * 1024;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -233,11 +293,13 @@ export class UsageScanner {
   private error: string | null = null;
   private scannedAt: string | null = null;
 
-  private dirs: { claude: string; codex: string };
+  private dirs: UsageDirs;
+  /** Antigravity conversation id → folder (history.jsonl), read at each refresh. */
+  private agyWorkspace = new Map<string, string>();
   /** Step 9c: every file still on disk (history), not only this week's. */
   private all: boolean;
 
-  constructor(prices?: Prices, dirs = { claude: config.claudeProjectsDir, codex: config.codexSessionsDir }, opts: { all?: boolean } = {}) {
+  constructor(prices?: Prices, dirs: UsageDirs = defaultDirs(), opts: { all?: boolean } = {}) {
     this.prices = prices ?? loadPrices();
     this.dirs = dirs;
     this.all = opts.all ?? false;
@@ -262,7 +324,8 @@ export class UsageScanner {
     this.busy = true;
     try {
       const since = this.scopeStart(now).getTime();
-      const found = [...(await this.claudeFiles()), ...(await this.codexFiles(now))];
+      const found: Found[] = [...(await this.claudeFiles()), ...(await this.codexFiles(now)), ...(await this.antigravityFiles()), ...(await this.vibeFiles())];
+      if (this.dirs.antigravity) await this.readAgyHistory(this.dirs.antigravity);
       const keep = new Set<string>();
       for (const f of found) {
         const st = await stat(f.path).catch(() => null);
@@ -275,8 +338,10 @@ export class UsageScanner {
         }
         if (!state) {
           state = f.kind === "claude"
-            ? { kind: "claude", offset: 0, mtimeMs: 0, session: f.session, cwd: null, ids: new Set() }
-            : { kind: "codex", offset: 0, mtimeMs: 0, session: null, cwd: null, model: "", prev: null, entries: [] };
+            ? { kind: "claude", offset: 0, mtimeMs: 0, session: f.session!, cwd: null, ids: new Set() }
+            : f.kind === "codex"
+              ? { kind: "codex", offset: 0, mtimeMs: 0, session: null, cwd: null, model: "", prev: null, entries: [] }
+              : { kind: f.kind, offset: 0, mtimeMs: 0, session: f.session!, lines: 0, entries: new Map() };
           this.files.set(f.path, state);
         }
         if (st.size === state.offset && st.mtimeMs === state.mtimeMs) continue;
@@ -351,6 +416,36 @@ export class UsageScanner {
     return out;
   }
 
+  /** Transcripts of the Antigravity conversations (folder names checked). */
+  private async antigravityFiles(): Promise<Found[]> {
+    if (!this.dirs.antigravity) return [];
+    const brain = join(this.dirs.antigravity, "brain");
+    const out: Found[] = [];
+    for (const id of await readdir(brain).catch(() => [] as string[])) {
+      if (SAFE_ID.test(id)) out.push({ kind: "antigravity", path: join(brain, id, ".system_generated", "logs", "transcript.jsonl"), session: id });
+    }
+    return out;
+  }
+
+  /** Counter files of the Vibe hook, one per root session. */
+  private async vibeFiles(): Promise<Found[]> {
+    if (!this.dirs.vibe) return [];
+    const out: Found[] = [];
+    for (const n of await readdir(this.dirs.vibe).catch(() => [] as string[])) {
+      if (n.endsWith(".jsonl") && SAFE_ID.test(n.slice(0, -6))) out.push({ kind: "vibe", path: join(this.dirs.vibe, n), session: n.slice(0, -6) });
+    }
+    return out;
+  }
+
+  /** history.jsonl of Antigravity → conversation id → folder (only `workspace` and `conversationId` kept). */
+  private async readAgyHistory(dir: string) {
+    const text = await readFile(join(dir, "history.jsonl"), "utf8").catch(() => null);
+    if (text === null) return;
+    const map = new Map<string, string>();
+    for (const h of parseAntigravityHistory(text.split("\n"))) if (!map.has(h.conversationId)) map.set(h.conversationId, h.workspace.replace(/\/+$/, "") || "/");
+    this.agyWorkspace = map;
+  }
+
   /**
    * A rollout Codex compressed once finished (`.jsonl.zst`): read whole, streamed line by line,
    * once (a compressed file does not grow; a new size means a new file: read again from scratch).
@@ -394,6 +489,22 @@ export class UsageScanner {
 
   /** `fallbackAt`: mtime of the file, for a line without a time (never "now": a history read would put old tokens on today). */
   private line(path: string, state: FileState, line: string, fallbackAt: string) {
+    if (state.kind === "antigravity" || state.kind === "vibe") {
+      if (!line.trim()) return;
+      const key = state.lines++;
+      if (state.kind === "antigravity" && !line.includes('"output_tokens"')) return;
+      const o = parse(line);
+      if (!o) return;
+      if (state.kind === "antigravity") {
+        const hit = antigravityRequest(o);
+        // A step written again (status update) keeps one entry: the last line wins.
+        if (hit) state.entries.set(hit.step ?? -1 - key, this.entry(path, hit.at || fallbackAt, null, hit.request));
+      } else {
+        const hit = vibeRequest(o);
+        if (hit) state.entries.set(key, this.entry(path, hit.at || fallbackAt, hit.cwd, hit.request));
+      }
+      return;
+    }
     if (state.kind === "claude") {
       if (!line.includes('"usage"')) return;
       const o = parse(line);
@@ -407,6 +518,7 @@ export class UsageScanner {
       this.claude.set(hit.id, this.entry(path, hit.at || fallbackAt, hit.cwd ?? state.cwd, hit.request));
       return;
     }
+    if (state.kind !== "codex") return;
     if (state.offset === 0 && state.session === null && line.includes('"session_meta"')) {
       const p = obj(parse(line)?.payload);
       if (p && typeof p.id === "string") {
@@ -447,12 +559,19 @@ export class UsageScanner {
     };
   }
 
-  private *entries(): Generator<Entry & { agent: "claude" | "codex" }> {
+  private *entries(): Generator<Entry & { agent: Agent }> {
     for (const e of this.claude.values()) yield { ...e, agent: "claude" };
-    for (const s of this.files.values()) if (s.kind === "codex") for (const e of s.entries) yield { ...e, agent: "codex" };
+    for (const s of this.files.values()) {
+      if (s.kind === "codex") for (const e of s.entries) yield { ...e, agent: "codex" };
+      else if (s.kind === "vibe") for (const e of s.entries.values()) yield { ...e, agent: "vibe" };
+      else if (s.kind === "antigravity") {
+        const cwd = this.agyWorkspace.get(s.session) ?? null;
+        for (const e of s.entries.values()) yield { ...e, cwd, agent: "antigravity" };
+      }
+    }
   }
 
-  /** Whole-session totals by session id: Claude (with its sub-agents) and Codex threads. */
+  /** Whole-session totals by session id: Claude (with its sub-agents), Codex threads, Antigravity conversations, Vibe sessions (with their sub-agents). */
   sessions(): Map<string, TokenCost> {
     const out = new Map<string, TokenCost>();
     const bump = (id: string | null, c: TokenCost) => {
@@ -464,7 +583,10 @@ export class UsageScanner {
       const s = this.files.get(e.file);
       bump(s?.kind === "claude" ? s.session : null, e.cost);
     }
-    for (const s of this.files.values()) if (s.kind === "codex") for (const e of s.entries) bump(s.session, e.cost);
+    for (const s of this.files.values()) {
+      if (s.kind === "codex") for (const e of s.entries) bump(s.session, e.cost);
+      else if (s.kind === "antigravity" || s.kind === "vibe") for (const e of s.entries.values()) bump(s.session, e.cost);
+    }
     return out;
   }
 

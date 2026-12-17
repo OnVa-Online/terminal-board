@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AwayForm, NoteForm } from "./Notes.tsx";
-import { PERIODS, type AgentCost, type BilanState, type BoardState, type Period, type ProjectCard } from "../../../server/types.ts";
+import { PERIODS, USAGE_AGENTS, USAGE_LABEL, type AgentCost, type BilanState, type BoardState, type Period, type ProjectCard } from "../../../server/types.ts";
 import { Week } from "./Desk.tsx";
 import { AGENDA_ERROR, Billing, billingLine, EventRow } from "./Office.tsx";
 import { Switches } from "./Concentration.tsx";
@@ -33,8 +33,11 @@ function UsageCells({ c, eur, agents }: { c: AgentCost | null; eur: BilanState["
   const split = (f: (x: AgentCost["all"]) => string) =>
     agents && (
       <small className="agents">
-        {c.claude.tokens > 0 && <span>Claude Code {f(c.claude)}</span>}
-        {c.codex.tokens > 0 && <span>Codex {f(c.codex)}</span>}
+        {USAGE_AGENTS.filter((a) => c[a].tokens > 0).map((a) => (
+          <span key={a}>
+            {USAGE_LABEL[a]} {f(c[a])}
+          </span>
+        ))}
       </small>
     );
   return (
@@ -63,7 +66,7 @@ function AgentsToggle({ on, set }: { on: boolean; set: (v: boolean) => void }) {
 
 /** Time and tokens over today, the week, the month and everything (plan step 9c). */
 function Totals({ b, agents, setAgents }: { b: BilanState; agents: boolean; setAgents: (v: boolean) => void }) {
-  const since = firstOf(b.time.since, b.usage.since.claude, b.usage.since.codex);
+  const since = firstOf(b.time.since, ...USAGE_AGENTS.map((a) => b.usage.since[a]));
   return (
     <div className="week bilan-table">
       <div className="week-head">
@@ -104,7 +107,7 @@ function Totals({ b, agents, setAgents }: { b: BilanState; agents: boolean; setA
 
 function UsageNote({ b }: { b: BilanState }) {
   const u = b.usage;
-  const sinceParts = [b.time.since && `temps depuis le ${short(b.time.since)}`, u.since.claude && `Claude Code depuis le ${short(u.since.claude)}`, u.since.codex && `Codex depuis le ${short(u.since.codex)}`].filter(Boolean);
+  const sinceParts = [b.time.since && `temps depuis le ${short(b.time.since)}`, ...USAGE_AGENTS.map((a) => u.since[a] && `${USAGE_LABEL[a]} depuis le ${short(u.since[a]!)}`)].filter(Boolean);
   return (
     <p className="knote">
       {u.history === "running" && "Reprise de l'historique des tokens en cours : le mois et le total vont grossir. "}
@@ -264,7 +267,7 @@ function Kpis({ state }: { state: BoardState }) {
         <b>{t?.longest ? minutes(t.longest.minutes) : "—"}</b>
         <small>plus long bloc{t?.longest ? ` · ${t.longest.project}` : ""}</small>
       </div>
-      <div className="kpi" title="Claude Code et Codex au tarif de l'API, ce que tu paierais sans abonnement">
+      <div className="kpi" title="Claude Code, Codex, Antigravity et Vibe au tarif de l'API, ce que tu paierais sans abonnement">
         <b>{cost.tokens ? usd(cost.cost) : "0 $"}</b>
         <small>
           IA au tarif API{eur !== null && cost.tokens ? ` · ${eurText(eur)}` : ""}

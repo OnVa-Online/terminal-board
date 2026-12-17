@@ -11,7 +11,8 @@ import { Board, type TaskAction } from "./state.ts";
 import { focusTerminal } from "./focus.ts";
 import { cacheControlFor, wantsPageFallback } from "./static.ts";
 import { readPublicUrl } from "./alerts.ts";
-import { checkRequest, HostList, hostOfUrl, loggable, logLimiter } from "./guard.ts";
+import { checkRequest, HostList, hostOfUrl, loggable, logLimiter, normHost } from "./guard.ts";
+import { pickFolder } from "./picker.ts";
 import type { KanbanColumn } from "./types.ts";
 
 // ~/.terminal-board (time, usage, history, intent, logs) is readable by this user only.
@@ -222,16 +223,26 @@ app.post("/api/reminders/later", async (c) => {
   return c.json({ ok: true, message: when === "today" ? "Rappel repoussé à 14 h." : "Rappel repoussé à demain 9 h." });
 });
 
-// Plan step 2 (8c): create a project (entry note, journal, state note, CHANGELOG line).
+// 17/12: « Choisir un dossier… » of the new project form: macOS's dialog, on the Mac, from a page opened on the Mac only.
+app.post("/api/pick-folder", async (c) => {
+  if (!hosts.loopbackSet.has(normHost(c.req.header("host") ?? ""))) return c.json({ ok: false, error: "remote", message: "Seulement depuis le Mac : la fenêtre s'ouvrirait sur son écran." }, 403);
+  const r = await pickFolder();
+  if (!r.ok) return c.json(r, r.error === "busy" ? 409 : 200);
+  const f = board.linkFolder(r.path);
+  if (!f) return c.json({ ok: false, error: "failed", message: "Aucun dossier choisi." });
+  return c.json(f.ok ? { ok: true, path: f.shown } : { ok: false, error: "folder", path: r.path, message: f.message });
+});
+
+// Plan step 2 (8c): create a project (entry note, journal, state note, CHANGELOG line); 17/12: optional linked folder.
 app.post("/api/projects/create", async (c) => {
   const r = await readJson(c, 4096);
   if (!r.ok) return c.json({ ok: false, error: r.error, message: "Requête refusée." }, r.status);
-  const { name, nature, statut, about, task } = r.body;
+  const { name, nature, statut, about, task, folder } = r.body;
   const str = (v: unknown, max: number) => v === undefined || (typeof v === "string" && v.length <= max);
-  if (typeof name !== "string" || name.length > 200 || typeof nature !== "string" || typeof statut !== "string" || !str(about, 1200) || !str(task, 1200))
+  if (typeof name !== "string" || name.length > 200 || typeof nature !== "string" || typeof statut !== "string" || !str(about, 1200) || !str(task, 1200) || !str(folder, 1200))
     return c.json({ ok: false, error: "invalid", message: "Requête invalide." }, 400);
   const nfc = (v: unknown) => (typeof v === "string" ? v.normalize("NFC") : undefined);
-  const res = await board.createProject({ name: name.normalize("NFC"), nature, statut, about: nfc(about), task: nfc(task) });
+  const res = await board.createProject({ name: name.normalize("NFC"), nature, statut, about: nfc(about), task: nfc(task), folder: nfc(folder) });
   return c.json(res, res.ok ? 200 : (res.status as 400));
 });
 

@@ -23,6 +23,7 @@ import {
   cleanAnswer,
   cleanLine,
   entryNoteText,
+  checkFolder,
   entryRel,
   etatNoteText,
   etatRel,
@@ -31,7 +32,7 @@ import {
   type Nature,
   type NewStatut,
 } from "./projectcreate.ts";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { VaultWriter, appendLine, applyTaskOp, type TaskLine, describeChanges, etatValue, markProposal, oneLine, parseProposal, planMove, proposalProject, readTaskSection, rev, setField, taskLine, tickLine, type Edit, type TaskOp, type WriteResult } from "./vaultwrite.ts";
 import { appendClosed, localDay, mergeClosed, readBoardHistory, readSessionLogs } from "./collectors/history.ts";
 
@@ -69,6 +70,7 @@ import {
   type RawTerminal,
   type Terminal,
   type TokenCost,
+  USAGE_AGENTS,
 } from "./types.ts";
 
 type Listener = (state: BoardState) => void;
@@ -76,10 +78,10 @@ type Listener = (state: BoardState) => void;
 /** Step 9c: the Bilan before the first readings. */
 export function emptyBilan(): BilanState {
   const z = () => ({ tokens: 0, cost: 0, unpriced: 0 });
-  const a = () => ({ all: z(), claude: z(), codex: z() });
+  const a = () => ({ all: z(), claude: z(), codex: z(), antigravity: z(), vibe: z() });
   return {
     time: { since: null, totals: { day: 0, week: 0, month: 0, total: 0 }, byProject: [] },
-    usage: { since: { claude: null, codex: null }, history: "idle", totals: { day: a(), week: a(), month: a(), total: a() }, byProject: [], unpriced: [] },
+    usage: { since: { claude: null, codex: null, antigravity: null, vibe: null }, history: "idle", totals: { day: a(), week: a(), month: a(), total: a() }, byProject: [], unpriced: [] },
     eur: null,
     done: [],
     followUp: [],
@@ -673,11 +675,32 @@ export class Board {
   }
 
   /**
+   * 17/12: a folder to link to a new project: path rules (`checkFolder`), then it must exist and belong to no
+   * project yet. Used at creation and right after « Choisir un dossier… », so the page says it before the click.
+   */
+  linkFolder(raw: string): { ok: true; abs: string; shown: string } | { ok: false; status: 400 | 409; message: string } | null {
+    const folder = checkFolder(raw, config.home);
+    if (!folder) return null;
+    if (!folder.ok) return { ok: false, status: 400, message: folder.message };
+    let dir = false;
+    try {
+      dir = statSync(folder.abs).isDirectory();
+    } catch {
+      /* missing: refused below */
+    }
+    if (!dir) return { ok: false, status: 409, message: `Dossier introuvable : ${folder.shown}` };
+    const owner = this.projects.folderOwner(folder.abs);
+    if (owner === "Vault") return { ok: false, status: 409, message: "Ce dossier est dans le vault : il est déjà rattaché par son chemin." };
+    if (owner) return { ok: false, status: 409, message: `Ce dossier est déjà relié au projet ${owner}.` };
+    return folder;
+  }
+
+  /**
    * Plan step 2 (8c): create a project. One write, one `[board]` commit: entry note (format of 13/11),
    * project journal, Manager state note, CHANGELOG.md block. Never the CLAUDE.md list: a task of
    * the new entry note says an agent adds the line.
    */
-  async createProject(input: { name: string; nature: string; statut: string; about?: string; task?: string }): Promise<WriteResult> {
+  async createProject(input: { name: string; nature: string; statut: string; about?: string; task?: string; folder?: string }): Promise<WriteResult> {
     this.refreshKanban(true);
     if (!NATURES.includes(input.nature as Nature)) return { ok: false, status: 400, error: "invalid", message: "Nature : client ou perso." };
     if (!NEW_STATUTS.includes(input.statut as NewStatut)) return { ok: false, status: 400, error: "invalid", message: "Statut : actif, labo, attente ou pause." };
@@ -695,6 +718,9 @@ export class Board {
       noteNames: vaultNoteNames(vault),
     });
     if (!check.ok) return { ok: false, status: 409, error: "name", message: check.message };
+    // 17/12: optional folder, cited in the entry note so the resolver maps it (and its subfolders) to the project.
+    const folder = this.linkFolder(input.folder ?? "");
+    if (folder && !folder.ok) return { ok: false, status: folder.status, error: "folder", message: folder.message };
     const p = {
       name: check.name,
       slug: check.slug,
@@ -703,16 +729,19 @@ export class Board {
       about: cleanLine(input.about ?? "", 300),
       task: cleanLine(input.task ?? "", 300),
       day: localDay(),
+      folder: folder?.shown,
     };
     const create = (rel: string, text: string): Edit => ({ path: join(vault, rel), expectRev: null, create: true, apply: () => text });
     const changelog = join(vault, "CHANGELOG.md");
     const edits: Edit[] = [create(entryRel(p), entryNoteText(p)), create(journalRel(p), journalNoteText(p)), create(etatRel(p), etatNoteText(p))];
     // Appended at the end, like the agents do; never created by the board.
     if (existsSync(changelog)) edits.push({ path: changelog, expectRev: null, apply: (t) => (t.endsWith("\n") ? t : t + "\n") + changelogBlock(p).join("\n") + "\n" });
-    const res = await this.writer.write(edits, `${p.name} : projet créé (${p.nature}, ${p.statut})`);
+    const res = await this.writer.write(edits, `${p.name} : projet créé (${p.nature}, ${p.statut})${p.folder ? `, dossier ${p.folder}` : ""}`);
+    // The resolver reads the notes again now: a terminal in the linked folder joins the project at once.
+    if (res.ok && p.folder) this.projects.refresh();
     this.reloadProjects();
     if (!res.ok) return res;
-    return { ...res, message: `${p.name} créé : note d'entrée, journal et note d'état. ${res.message} La ligne de la liste du CLAUDE.md du vault reste à ajouter par un agent (tâche ajoutée dans la note).` };
+    return { ...res, message: `${p.name} créé : note d'entrée, journal et note d'état${p.folder ? `, dossier ${p.folder} relié` : ""}. ${res.message} La ligne de la liste du CLAUDE.md du vault reste à ajouter par un agent (tâche ajoutée dans la note).` };
   }
 
   /**
@@ -820,7 +849,7 @@ export class Board {
 
   /** Session totals on the cards (Claude and Codex). */
   private withUsage(terminals: Terminal[]): Terminal[] {
-    return terminals.map((t) => ({ ...t, usage: t.sessionId && (t.agent === "claude" || t.agent === "codex") ? (this.sessionUsage.get(t.sessionId) ?? null) : null }));
+    return terminals.map((t) => ({ ...t, usage: t.sessionId && (USAGE_AGENTS as string[]).includes(t.agent) ? (this.sessionUsage.get(t.sessionId) ?? null) : null }));
   }
 
   private projectNames() {

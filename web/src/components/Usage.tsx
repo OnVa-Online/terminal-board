@@ -1,7 +1,6 @@
-import type { TokenCost, UsageState } from "../../../server/types.ts";
+import { USAGE_LABEL, type TokenCost, type UsageState } from "../../../server/types.ts";
 import { tokens, usd } from "../format.ts";
 
-const AGENT: Record<string, string> = { claude: "Claude", codex: "Codex" };
 const natureOf = (n: "client" | "perso" | null, project: string | null) => (!project ? "none" : n === "client" ? "client" : "perso");
 
 /** "8,9 M tokens · ≈ 4,37 $", plus the tokens without a public price. */
@@ -9,7 +8,7 @@ export function costLine(c: TokenCost): string {
   return `${tokens(c.tokens)} tokens · ≈ ${usd(c.cost)}${c.unpriced ? ` · ${tokens(c.unpriced)} sans tarif` : ""}`;
 }
 
-/** Step 7: what the week's Claude Code and Codex sessions would cost at API rates, by project. */
+/** Step 7: what the week's AI sessions (Claude Code, Codex, Antigravity, Vibe) would cost at API rates, by project. */
 export function UsageWeek({ usage, filter = "all" }: { usage: UsageState; filter?: "all" | "client" | "perso" }) {
   const rows = usage.byProject
     .filter((p) => p.week.tokens > 0)
@@ -35,7 +34,7 @@ export function UsageWeek({ usage, filter = "all" }: { usage: UsageState; filter
           </span>
           {usage.byAgent.map((a) => (
             <span key={a.agent}>
-              {AGENT[a.agent]} <b>{usd(a.week.cost)}</b>
+              {USAGE_LABEL[a.agent]} <b>{usd(a.week.cost)}</b>
             </span>
           ))}
           <span>
@@ -62,11 +61,11 @@ export function UsageWeek({ usage, filter = "all" }: { usage: UsageState; filter
           ))}
         </ul>
       ) : (
-        <p className="empty">Aucune session Claude Code ou Codex cette semaine{filter === "client" ? " en clients" : filter === "perso" ? " en perso" : ""}.</p>
+        <p className="empty">Aucune session d'agent IA cette semaine{filter === "client" ? " en clients" : filter === "perso" ? " en perso" : ""}.</p>
       )}
       <p className="knote">
-        Ce que coûteraient les sessions sans abonnement, au tarif standard de l'API{checked ? ` (prix vérifiés le ${checked}, config/prices.json)` : ""}. Claude Code et Codex, sous-agents compris, lus dans
-        leurs fichiers de session ; cache compté à son propre prix. Chaque barre est une part du coût de la semaine.
+        Ce que coûteraient les sessions sans abonnement, au tarif standard de l'API{checked ? ` (prix vérifiés le ${checked}, config/prices.json)` : ""}. Claude Code, Codex, Antigravity et Vibe, sous-agents compris, lus dans
+        leurs fichiers de session (Vibe : depuis le 17/12, par le hook du vault) ; cache compté à son propre prix ; Antigravity et Vibe en offre gratuite, chiffrés au tarif de l'API du même modèle. Chaque barre est une part du coût de la semaine.
         {usage.unpriced.length > 0 && ` Sans tarif public, tokens comptés mais pas chiffrés : ${usage.unpriced.join(", ")}.`} OpenCode non compté (modèles locaux).
       </p>
     </div>

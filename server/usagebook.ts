@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { join } from "node:path";
 import { config, paths } from "./config.ts";
 import { dayOf, mondayOf } from "./timelog.ts";
-import { addBucket, bucketCost, UsageScanner, type Prices, type UsageBucket } from "./collectors/usage.ts";
-import { PERIODS, type AgentCost, type BilanState, type Period, type TokenCost, type UsageState } from "./types.ts";
+import { addBucket, bucketCost, UsageScanner, type Prices, type UsageBucket, type UsageDirs } from "./collectors/usage.ts";
+import { PERIODS, USAGE_AGENTS, type AgentCost, type BilanState, type Period, type TokenCost, type UsageAgent, type UsageState } from "./types.ts";
 
 /**
  * Step 9c: token counters per day, kept after Claude Code deletes its transcripts (30 days).
@@ -35,11 +35,11 @@ export function readBuckets(raw: unknown): UsageBucket[] | null {
   for (const r of (raw as { rows: unknown[] }).rows) {
     if (!r || typeof r !== "object") continue;
     const o = r as Record<string, unknown>;
-    if ((o.agent !== "claude" && o.agent !== "codex") || typeof o.model !== "string") continue;
+    if (!(USAGE_AGENTS as unknown[]).includes(o.agent) || typeof o.model !== "string") continue;
     if (o.project !== null && typeof o.project !== "string") continue;
     if (!NUM_KEYS.every((k) => typeof o[k] === "number" && Number.isFinite(o[k]) && (o[k] as number) >= 0)) continue;
     out.push({
-      agent: o.agent,
+      agent: o.agent as UsageAgent,
       project: (o.project as string | null) || null,
       model: o.model,
       long: o.long === true,
@@ -61,7 +61,7 @@ export class UsageBook {
   private days = new Map<string, UsageBucket[]>();
   private dir: string;
   private prices: Prices;
-  private dirs: { claude: string; codex: string } | undefined;
+  private dirs: UsageDirs | undefined;
   history: "idle" | "running" | "error" = "idle";
   private historyAt = 0;
   /** Day of the last complete history read: not run again that day. */
@@ -69,7 +69,7 @@ export class UsageBook {
   /** Called when a history read has written its days. */
   onChange: (() => void) | null = null;
 
-  constructor(prices: Prices, dir = paths.usageDir, dirs?: { claude: string; codex: string }) {
+  constructor(prices: Prices, dir = paths.usageDir, dirs?: UsageDirs) {
     this.prices = prices;
     this.dir = dir;
     this.dirs = dirs;
@@ -200,7 +200,7 @@ const add = (to: TokenCost, c: TokenCost) => {
   to.cost += c.cost;
   to.unpriced += c.unpriced;
 };
-const zeroAgents = (): AgentCost => ({ all: zero(), claude: zero(), codex: zero() });
+const zeroAgents = (): AgentCost => ({ all: zero(), claude: zero(), codex: zero(), antigravity: zero(), vibe: zero() });
 const zeroPeriods = (): Record<Period, AgentCost> => ({ day: zeroAgents(), week: zeroAgents(), month: zeroAgents(), total: zeroAgents() });
 
 /** First day of each period (YYYY-MM-DD); "" = everything. */
@@ -215,7 +215,7 @@ export function usagePeriods(days: Map<string, UsageBucket[]>, now: Date, prices
   const today = dayOf(now);
   const totals = zeroPeriods();
   const per = new Map<string | null, Record<Period, AgentCost>>();
-  const since: BilanState["usage"]["since"] = { claude: null, codex: null };
+  const since: BilanState["usage"]["since"] = { claude: null, codex: null, antigravity: null, vibe: null };
   const unpriced = new Set<string>();
   for (const [day, rows] of days) {
     if (day > today) continue;
@@ -262,7 +262,7 @@ export function usageSummary(
     byProject: [],
     unpriced: [],
   };
-  const agents = new Map<"claude" | "codex", { today: TokenCost; week: TokenCost }>();
+  const agents = new Map<UsageAgent, { today: TokenCost; week: TokenCost }>();
   const projects = new Map<string | null, { today: TokenCost; week: TokenCost }>();
   const models = new Set<string>();
   for (const [day, rows] of days) {

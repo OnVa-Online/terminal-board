@@ -65,7 +65,7 @@ export type UsageState = {
   scannedAt: string | null;
   today: TokenCost;
   week: TokenCost;
-  byAgent: { agent: "claude" | "codex"; today: TokenCost; week: TokenCost }[];
+  byAgent: { agent: UsageAgent; today: TokenCost; week: TokenCost }[];
   /** Week order, most expensive first; project null = hors projet. */
   byProject: { project: string | null; nature: "client" | "perso" | null; today: TokenCost; week: TokenCost }[];
   /** Models seen this week without a price. */
@@ -287,8 +287,13 @@ export type RemindersState = {
 export type Period = "day" | "week" | "month" | "total";
 export const PERIODS: Period[] = ["day", "week", "month", "total"];
 
+/** Agents whose tokens are counted (step 7; Antigravity and Vibe since 17/12/2026). */
+export type UsageAgent = "claude" | "codex" | "antigravity" | "vibe";
+export const USAGE_AGENTS: UsageAgent[] = ["claude", "codex", "antigravity", "vibe"];
+export const USAGE_LABEL: Record<UsageAgent, string> = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", vibe: "Vibe" };
+
 /** Tokens and API-rate cost, all agents and per agent. */
-export type AgentCost = { all: TokenCost; claude: TokenCost; codex: TokenCost };
+export type AgentCost = { all: TokenCost } & Record<UsageAgent, TokenCost>;
 
 export type BilanState = {
   time: {
@@ -300,7 +305,7 @@ export type BilanState = {
   };
   usage: {
     /** First day with tokens, per agent (Claude Code deletes its transcripts after 30 days; day files stay). */
-    since: { claude: string | null; codex: string | null };
+    since: Record<UsageAgent, string | null>;
     /** "running": the history of the transcripts is being read (first start, or after days off). */
     history: "idle" | "running" | "error";
     totals: Record<Period, AgentCost>;

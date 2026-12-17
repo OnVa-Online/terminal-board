@@ -75,7 +75,35 @@ export function cleanLine(s: string, max: number): string {
   return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t;
 }
 
-export type NewProject = { name: string; slug: string; nature: Nature; statut: NewStatut; about: string; task: string; day: string };
+export type NewProject = { name: string; slug: string; nature: Nature; statut: NewStatut; about: string; task: string; day: string; folder?: string };
+
+export const FOLDER_MAX = 400;
+
+export type FolderCheck = { ok: true; abs: string; shown: string } | { ok: false; message: string };
+
+/**
+ * Optional folder linked at creation (17/12): typed or pasted, absolute or `~/…`. The entry note cites it
+ * under « Chemins », and the folder resolver (collectors/projects.ts) maps it, and every subfolder, to the project.
+ * Pure: the server also checks that the folder exists and is not cited by another project. `null` when empty.
+ * Never a container folder (~/Sites, My Drive/WORK/CLIENTS): the resolver would not use it.
+ */
+export function checkFolder(raw: string, home: string): FolderCheck | null {
+  let t = nfc(raw).trim().replace(/^(['"])(.*)\1$/, "$2").replace(/\\ /g, " ").trim();
+  if (!t) return null;
+  if (t.length > FOLDER_MAX) return { ok: false, message: "Chemin trop long." };
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029`]/.test(t)) return { ok: false, message: "Caractère refusé dans le chemin (retour à la ligne ou accent grave)." };
+  if (t === "~" || t.startsWith("~/")) t = home + t.slice(1);
+  if (!t.startsWith("/")) return { ok: false, message: "Chemin complet attendu : /Users/… ou ~/…" };
+  const parts = t.split("/").filter(Boolean);
+  if (parts.some((x) => x === "." || x === "..")) return { ok: false, message: "Chemin sans « . » ni « .. »." };
+  const abs = "/" + parts.join("/");
+  if (!abs.startsWith(home + "/")) return { ok: false, message: "Le dossier doit être dans ton dossier personnel (~/…)." };
+  const rel = abs.slice(home.length + 1).split("/");
+  const drive = rel.indexOf("My Drive");
+  const deep = drive >= 0 ? rel.length - drive - 1 >= 3 : rel.length >= 2;
+  if (!deep) return { ok: false, message: "Dossier trop général (comme ~/Sites ou WORK/CLIENTS) : choisis le dossier du projet." };
+  return { ok: true, abs, shown: "~" + abs.slice(home.length) };
+}
 
 export const entryRel = (p: { name: string }) => `Projects/${p.name}/${p.name}.md`;
 export const journalRel = (p: { name: string }) => `Projects/${p.name}/Journal ${p.name}.md`;
@@ -102,7 +130,7 @@ export function entryNoteText(p: NewProject): string {
     "",
     "## Chemins",
     "",
-    "À compléter (dossier de code, Drive).",
+    p.folder ? `- Dossier : \`${p.folder}\` (relié depuis le board : les terminaux ouverts dans ce dossier vont à ce projet)` : "À compléter (dossier de code, Drive).",
     "",
     `## État au ${frDay(p.day)}`,
     "",
@@ -134,7 +162,7 @@ export function journalNoteText(p: NewProject): string {
     "",
     `### ${p.day} — projet créé depuis le board (terminal-board)`,
     "",
-    `Note d'entrée, journal et note d'état du Manager créés par l'utilisateur depuis le board ; statut \`${p.statut}\`, nature ${p.nature}.`,
+    `Note d'entrée, journal et note d'état du Manager créés par l'utilisateur depuis le board ; statut \`${p.statut}\`, nature ${p.nature}${p.folder ? ` ; dossier relié \`${p.folder}\`` : ""}.`,
     "",
   ].join("\n");
 }

@@ -85,7 +85,7 @@ test("step 9c: periods, one source per day: a day file for a finished day, the l
   assert.equal(p.totals.month.all.tokens, 310);
   assert.equal(p.totals.total.all.tokens, 1310);
   assert.equal(p.totals.week.codex.unpriced, 300);
-  assert.deepEqual(p.since, { claude: "2026-10-30", codex: "2026-11-16" });
+  assert.deepEqual(p.since, { claude: "2026-10-30", codex: "2026-11-16", antigravity: null, vibe: null });
   assert.deepEqual(p.unpriced, ["mystery"]);
   assert.deepEqual(p.byProject.map((r) => r.project), ["A", null]);
   // The header of step 7 reads the same buckets.
@@ -259,7 +259,7 @@ test("step 9c: « À relancer » lists waiting projects without activity for N d
 test("step 9c: per-project rows join time and tokens, « hors projet » last", () => {
   const b = emptyBilan();
   const z = { tokens: 0, cost: 0, unpriced: 0 };
-  const c = (tokens: number, cost: number) => ({ all: { tokens, cost, unpriced: 0 }, claude: { tokens, cost, unpriced: 0 }, codex: z });
+  const c = (tokens: number, cost: number) => ({ all: { tokens, cost, unpriced: 0 }, claude: { tokens, cost, unpriced: 0 }, codex: z, antigravity: z, vibe: z });
   const per = (x: ReturnType<typeof c>) => ({ day: c(0, 0), week: x, month: x, total: x });
   b.time.byProject = [
     { project: "", periods: { day: 1, week: 50, month: 50, total: 50 } },

@@ -20,6 +20,8 @@ export const config = {
   /** Mistral Vibe: state files of the vault hook (.tools/vibe-hook.sh), and Vibe's own sessions. */
   vibeStateDir: process.env.TB_VIBE_STATE_DIR ?? join(HOME, ".vibe", "vault-log", "sessions"),
   vibeSessionDir: process.env.TB_VIBE_SESSION_DIR ?? join(HOME, ".vibe", "logs", "session", "unified"),
+  /** Mistral Vibe: token counters of each model response, written by the vault hook's post_llm. */
+  vibeUsageDir: process.env.TB_VIBE_USAGE_DIR ?? join(HOME, ".vibe", "vault-log", "usage"),
   dataDir: process.env.TB_DATA_DIR ?? join(HOME, ".terminal-board"),
   /** Work folder (CLIENTS/*, PERSO/*) scanned for files modified outside the terminal (step 4). Missing: nothing shown. */
   driveWork: process.env.TB_DRIVE ?? join(HOME, "Drive", "WORK"),

@@ -189,6 +189,8 @@ const COLUMNS: { id: KanbanColumn; title: string }[] = [
 export type KanbanProps = {
   projects: ProjectCard[];
   terminals: Terminal[];
+  /** Home folder of the Mac (`~/…` paths of the new project form). */
+  home?: string | null;
   now: Date;
   week: WeekTime | null;
   drive: DriveState | null;
@@ -274,7 +276,7 @@ export function Kanban(props: KanbanProps) {
           + Nouveau projet
         </button>
       </div>
-      {creating && <NewProject projects={projects} onResult={setNote} onClose={() => setCreating(false)} />}
+      {creating && <NewProject projects={projects} terminals={props.terminals} home={props.home ?? null} onResult={setNote} onClose={() => setCreating(false)} />}
       {note && (
         <p className={`wnote${note.ok ? "" : " err"}`} role="status">
           {note.text}

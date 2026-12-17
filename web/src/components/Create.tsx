@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { BriefQuestion, ProjectCard } from "../../../server/types.ts";
-import { NAME_MAX, NEW_STATUTS, checkProjectName, etatSlug, type Nature, type NewStatut } from "../../../server/projectcreate.ts";
+import type { BriefQuestion, ProjectCard, Terminal } from "../../../server/types.ts";
+import { FOLDER_MAX, NAME_MAX, NEW_STATUTS, checkFolder, checkProjectName, etatSlug, type Nature, type NewStatut } from "../../../server/projectcreate.ts";
 import { plain, postJson, type WriteNote } from "./Write.tsx";
 import { isChoice, planOption } from "../../../server/briefoptions.ts";
 
@@ -8,21 +8,51 @@ import { isChoice, planOption } from "../../../server/briefoptions.ts";
 
 const STATUT_LABEL: Record<NewStatut, string> = { actif: "En cours (actif)", labo: "Labo (expérimentation)", attente: "En attente", pause: "En pause" };
 
+const baseName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
+
 /** « Nouveau projet » form. The name is checked here like on the server (which also checks every note name of the vault). */
-export function NewProject({ projects, onResult, onClose }: { projects: ProjectCard[]; onResult: (n: WriteNote) => void; onClose: () => void }) {
+export function NewProject({ projects, terminals, home, onResult, onClose }: { projects: ProjectCard[]; terminals: Terminal[]; home: string | null; onResult: (n: WriteNote) => void; onClose: () => void }) {
   const [name, setName] = useState("");
   const [nature, setNature] = useState<Nature>("perso");
   const [statut, setStatut] = useState<NewStatut>("actif");
   const [about, setAbout] = useState("");
   const [task, setTask] = useState("");
+  const [folder, setFolder] = useState("");
+  const [typing, setTyping] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [pickErr, setPickErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // 17/12: optional linked folder; suggestions = folders of the open terminals that belong to no project.
+  const fcheck = home ? checkFolder(folder, home) : null;
+  const suggestions = home ? [...new Set(terminals.filter((t) => !t.project && t.cwd).map((t) => t.cwd))].map((c) => checkFolder(c, home)).filter((c) => c?.ok).map((c) => (c as { shown: string }).shown) : [];
   const typed = name.trim();
   const check = typed ? checkProjectName(name, { folders: projects.map((p) => p.name), etatSlugs: projects.map((p) => etatSlug(p.name)) }) : null;
   const n = check?.ok ? check.name : typed;
+  // 17/12: « Choisir un dossier… » opens macOS's own dialog on the Mac (a browser never gives a full path).
+  const onMac = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname);
+  const choose = (path: string) => {
+    setFolder(path);
+    setTyping(false);
+    setPickErr(null);
+  };
+  const pick = async () => {
+    setPicking(true);
+    setPickErr(null);
+    try {
+      const res = await fetch("/api/pick-folder", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; path?: string; error?: string; message?: string } | null;
+      if (data?.ok && data.path) choose(data.path);
+      else if (data?.error !== "cancelled") setPickErr(data?.message ?? "La fenêtre ne s'est pas ouverte : tape le chemin.");
+    } catch {
+      setPickErr("Serveur injoignable.");
+    }
+    setPicking(false);
+  };
+  const chosen = fcheck?.ok && !typing ? fcheck.shown : null;
   const submit = async () => {
-    if (!check?.ok) return;
+    if (!check?.ok || (fcheck && !fcheck.ok)) return;
     setBusy(true);
-    const r = await postJson("/api/projects/create", { name, nature, statut, about, task });
+    const r = await postJson("/api/projects/create", { name, nature, statut, about, task, ...(fcheck?.ok ? { folder: fcheck.shown } : {}) });
     setBusy(false);
     onResult(r);
     if (r.ok) onClose();
@@ -77,17 +107,56 @@ export function NewProject({ projects, onResult, onClose }: { projects: ProjectC
         <span className="lbl">Première tâche (facultatif, devient la prochaine action du Manager)</span>
         <input type="text" value={task} maxLength={300} placeholder="Un verbe et un objet" onChange={(e) => setTask(e.target.value)} />
       </label>
+      <div className="np-folder">
+        <span className="lbl">Dossier du projet (facultatif) : les terminaux ouverts dedans iront à ce projet</span>
+        {chosen ? (
+          <div className="np-chosen">
+            <span className="fname">{baseName(chosen)}</span>
+            <span className="fpath">{chosen}</span>
+            <button className="btn small ghost" type="button" onClick={() => choose("")}>
+              Retirer
+            </button>
+          </div>
+        ) : (
+          <div className="np-row">
+            {onMac && (
+              <button className="btn small" type="button" disabled={picking} onClick={() => void pick()}>
+                {picking ? "Fenêtre ouverte sur le Mac…" : "Choisir un dossier…"}
+              </button>
+            )}
+            {suggestions.map((f) => (
+              <button key={f} className="chip" type="button" title={f} onClick={() => choose(f)}>
+                {baseName(f)}
+              </button>
+            ))}
+            {!typing && (
+              <button className="np-link" type="button" onClick={() => setTyping(true)}>
+                {onMac ? "ou taper le chemin" : "Taper le chemin"}
+              </button>
+            )}
+          </div>
+        )}
+        {!chosen && suggestions.length > 0 && <span className="lbl np-hint">Les pastilles : dossiers des terminaux ouverts sans projet.</span>}
+        {typing && (
+          <input type="text" value={folder} maxLength={FOLDER_MAX} placeholder="~/Projects/mon-projet" spellCheck={false} autoCapitalize="off" autoCorrect="off" autoFocus onChange={(e) => setFolder(e.target.value)} />
+        )}
+      </div>
+      {(pickErr || (fcheck && !fcheck.ok)) && (
+        <p className="np-err" role="status">
+          {pickErr ?? (fcheck && !fcheck.ok ? fcheck.message : "")}
+        </p>
+      )}
       <p className="np-meta">
         {check?.ok ? (
           <>
-            Créera <code>Projects/{n}/{n}.md</code>, <code>Journal {n}.md</code>, <code>Superviseur/projets/etat-{check.slug}.md</code> et une entrée du CHANGELOG, en un commit [board]. Le CLAUDE.md du vault n'est pas touché : une tâche de la note rappelle d'y ajouter la ligne (par un agent).
+            Créera <code>Projects/{n}/{n}.md</code>{fcheck?.ok && <> (dossier <code>{fcheck.shown}</code> sous « Chemins »)</>}, <code>Journal {n}.md</code>, <code>Superviseur/projets/etat-{check.slug}.md</code> et une entrée du CHANGELOG, en un commit [board]. Le CLAUDE.md du vault n'est pas touché : une tâche de la note rappelle d'y ajouter la ligne (par un agent).
           </>
         ) : (
           "Note d'entrée au format du 13/11 (Tâches, journal), note d'état du Manager, entrée du CHANGELOG. Le CLAUDE.md du vault n'est jamais écrit par le board."
         )}
       </p>
       <div className="pact">
-        <button className="btn small" type="submit" disabled={busy || !check?.ok}>
+        <button className="btn small" type="submit" disabled={busy || !check?.ok || (fcheck !== null && !fcheck.ok)}>
           {busy ? "Écriture…" : "Créer le projet"}
         </button>
       </div>
