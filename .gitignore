@@ -1,0 +1,7 @@
+node_modules/
+web/dist/
+.DS_Store
+.claude/settings.local.json
+# Personal mappings (copy the *.example.json files)
+config/projects.json
+config/agenda.json

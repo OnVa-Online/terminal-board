@@ -1,0 +1,11 @@
+{
+  "_doc": "Copy to config/projects.json (not tracked). Manual folder -> vault project mappings. They win over the vault search. Paths may start with ~/. The project is the folder name under Projects/ in the vault.",
+  "folders": [
+    { "path": "~/Sites/maison-oree", "project": "Maison Orée" },
+    { "path": "~/Projects/terminal-board", "project": "Terminal Board" }
+  ],
+  "_clients": "Client names of the quotes and invoices register, or folder names under Devis|Factures, that differ from the vault project name.",
+  "clients": [
+    { "name": "FNOC", "project": "Festival Nocturnes" }
+  ]
+}

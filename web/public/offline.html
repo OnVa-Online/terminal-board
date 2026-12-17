@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#221E1B">
+<title>Terminal Board</title>
+<style>
+  :root { color-scheme: light dark; --paper: #F2E6CF; --ink: #221E1B; --muted: #6A6255; --orange: #D35E36; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #1B1815; --ink: #F0E5CF; --muted: #A69B87; --orange: #E06A40; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 24px 16px; max-width: 26em; }
+  h1 { margin: 0 0 12px; font-size: 28px; text-transform: uppercase; letter-spacing: .02em; }
+  h1::before { content: ""; display: inline-block; width: 18px; height: 18px; margin-right: 10px; border-radius: 50%; background: var(--orange); }
+  p { margin: 0 0 10px; color: var(--muted); }
+  .auto { margin-top: 14px; font-size: 14px; }
+  button { margin-top: 8px; font: 700 15px/1 system-ui, sans-serif; color: var(--paper); background: var(--ink); border: 0; border-radius: 999px; padding: 12px 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Board injoignable</h1>
+  <p>Le board tourne sur ce Mac. Le serveur est arrêté ou en cours de redémarrage.</p>
+  <p>Relance-le (<code>scripts/service.sh restart</code> ou <code>npm start</code>), puis réessaie.</p>
+  <button type="button" id="retry">Réessayer</button>
+  <p class="auto">La page se recharge seule dès que le Mac répond.</p>
+</main>
+<script src="/offline.js"></script>
+</body>
+</html>

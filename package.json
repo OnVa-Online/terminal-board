@@ -1,0 +1,37 @@
+{
+  "name": "terminal-board",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-only board of Ghostty terminal sessions (Claude Code, Codex, OpenCode, Antigravity, Vibe) and of the projects of an Obsidian vault.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "concurrently -k -n web,server -c blue,green \"vite build --watch\" \"node --watch-path=server --watch-path=config server/index.ts\"",
+    "build": "vite build",
+    "start": "vite build && node server/index.ts",
+    "server": "node server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-reporter=spec server/*.test.ts"
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "dependencies": {
+    "@fontsource/big-shoulders-display": "^5.3.0",
+    "@fontsource/dm-mono": "^5.3.0",
+    "@fontsource/dm-sans": "^5.3.0",
+    "@hono/node-server": "^2.1.6",
+    "hono": "^4.13.16",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.2.1",
+    "concurrently": "^10.0.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
+  }
+}

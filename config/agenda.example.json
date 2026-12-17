@@ -1,0 +1,8 @@
+{
+  "_doc": "Copy to config/agenda.json (not tracked). macOS Calendar, read-only. `exclude`: calendar names left out (holidays, birthdays, Apple suggestions). `match`: an event whose title or calendar contains `text` (case and accents ignored, whole words, longest rule wins) goes to `project`; otherwise a project name found in the title.",
+  "exclude": ["Birthdays", "Found in Mail", "Found in Natural Language", "Scheduled Reminders", "Week Numbers"],
+  "match": [
+    { "text": "Orée", "project": "Maison Orée" },
+    { "text": "Nocturnes", "project": "Festival Nocturnes" }
+  ]
+}
