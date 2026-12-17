@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { config } from "./config.ts";
 import type { AlertsState, DeskNow, IntentState, Terminal } from "./types.ts";
 
 /**
  * Step 5: ntfy alerts when a session waits for the user ("Mairie de Val-Fleuri : une session t'attend").
- * - Off unless `TB_NTFY=1` (local-only build: nothing leaves the Mac by default).
+ * - Off unless `TB_NTFY=1` (nothing leaves the Mac by default). The click opens the page through
+ *   Tailscale when TB_TAILSCALE=1, otherwise the alert has no link.
  * - Topic: macOS keychain, account `terminal-board`, service `ntfy-topic` (the user adds it; separate from
  *   the Manager's). No topic → alerts off. The topic is never logged nor sent to the page.
  * - ntfy.sh is a public service: the text is the project name and a fixed phrase, never a prompt,
@@ -24,9 +26,9 @@ import type { AlertsState, DeskNow, IntentState, Terminal } from "./types.ts";
  *   « Plus tard ». On since the user agreed to the text (20/11); `TB_NTFY_TASKS=0` turns it off.
  */
 
-const run = (file: string, args: string[]) =>
+const run = (file: string, args: string[], env?: NodeJS.ProcessEnv) =>
   new Promise<string | null>((resolve) => {
-    execFile(file, args, { timeout: 5_000 }, (err, stdout) => resolve(err ? null : stdout.trim()));
+    execFile(file, args, { timeout: 5_000, env: env ? { ...process.env, ...env } : process.env }, (err, stdout) => resolve(err ? null : stdout.trim()));
   });
 
 /** ntfy topic rule: letters, digits, `-` and `_`, 64 characters at most. */
@@ -36,6 +38,24 @@ export async function readTopic(): Promise<{ topic: string | null; error: "no-to
   const t = await run("/usr/bin/security", ["find-generic-password", "-a", "terminal-board", "-s", "ntfy-topic", "-w"]);
   if (!t) return { topic: null, error: "no-topic" };
   return validTopic(t) ? { topic: t, error: null } : { topic: null, error: "invalid-topic" };
+}
+
+const TAILSCALE = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"];
+
+/** https://<mac>.<tailnet>.ts.net/ when TB_TAILSCALE=1 and Tailscale runs (the page is served there by `tailscale serve`). */
+export async function readPublicUrl(): Promise<string | null> {
+  if (!config.tailscaleEnabled) return null;
+  const bin = TAILSCALE.find((p) => existsSync(p));
+  if (!bin) return null;
+  // Without a terminal (launchd service), the Tailscale app binary starts its GUI and fails
+  // unless told to act as the CLI.
+  const out = await run(bin, ["status", "--json"], { TAILSCALE_BE_CLI: "1" });
+  try {
+    const name = (JSON.parse(out ?? "") as { Self?: { DNSName?: unknown } }).Self?.DNSName;
+    return typeof name === "string" && name ? `https://${name.replace(/\.$/, "")}/` : null;
+  } catch {
+    return null;
+  }
 }
 
 export const alertText = (project: string | null) => `${project ?? "Hors projet"} : une session t'attend`;
@@ -50,6 +70,7 @@ export type Sender = (text: string, kind: Kind) => Promise<void>;
 
 export class Alerts {
   private topic: string | null = null;
+  private publicUrl: string | null = null;
   private checkedAt = 0;
   private checking = false;
   private episodes = new Map<string, Episode>();
@@ -71,16 +92,18 @@ export class Alerts {
   }
 
   get state(): AlertsState {
-    return { enabled: !!this.sender || !!this.topic, dryRun: config.ntfyDryRun, error: this.error, lastSentAt: this.lastSentAt };
+    return { enabled: !!this.sender || !!this.topic, dryRun: config.ntfyDryRun, error: this.error, lastSentAt: this.lastSentAt, publicUrl: this.publicUrl };
   }
 
-  /** Keychain, re-read every 5 min while the topic is missing (no restart needed after the user adds it). Off without TB_NTFY=1. */
+  /** Keychain and Tailscale, re-read every 5 min while one is missing (no restart needed after the user adds them). Off without TB_NTFY=1. */
   async refresh(force = false) {
-    if (!config.ntfyEnabled || this.sender || this.checking || (!force && (Date.now() - this.checkedAt < 5 * 60_000 || this.topic))) return;
+    const urlDone = this.publicUrl || !config.tailscaleEnabled;
+    if (!config.ntfyEnabled || this.sender || this.checking || (!force && (Date.now() - this.checkedAt < 5 * 60_000 || (this.topic && urlDone)))) return;
     this.checking = true;
     try {
-      const read = this.topic ? { topic: this.topic, error: null } : await readTopic();
+      const [read, url] = await Promise.all([this.topic ? { topic: this.topic, error: null } : readTopic(), this.publicUrl ? this.publicUrl : readPublicUrl()]);
       this.topic = read.topic;
+      this.publicUrl = url;
       if (read.error) this.error = read.error;
       else if (this.error === "no-topic" || this.error === "invalid-topic") this.error = null;
     } finally {
@@ -160,6 +183,7 @@ export class Alerts {
     try {
       const tags = { waiting: "hourglass_flowing_sand", drift: "warning", "block-end": "bell", "task-reminder": "memo" }[kind];
       const headers: Record<string, string> = { Title: "Terminal Board", Tags: tags, Priority: kind === "waiting" ? "high" : "default" };
+      if (this.publicUrl) headers.Click = this.publicUrl;
       const res = await fetch(`${config.ntfyServer}/${this.topic}`, { method: "POST", body: text, headers, signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       this.lastSentAt = new Date().toISOString();

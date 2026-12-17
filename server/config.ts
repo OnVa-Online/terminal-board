@@ -46,7 +46,9 @@ export const config = {
   paymentTermDays: 30,
   /** A session must wait this long before an ntfy alert goes out (the user often answers at once). */
   alertAfterMs: 30_000,
-  /** ntfy phone alerts: off unless TB_NTFY=1 (local-only build). */
+  /** Phone access through `tailscale serve`: off unless TB_TAILSCALE=1 (the Mac's Tailscale name is then read at run time). */
+  tailscaleEnabled: process.env.TB_TAILSCALE === "1",
+  /** ntfy phone alerts: off unless TB_NTFY=1. */
   ntfyEnabled: process.env.TB_NTFY === "1",
   ntfyServer: process.env.TB_NTFY_SERVER ?? "https://ntfy.sh",
   /** TB_NTFY_DRY=1: log the alert instead of sending it. */

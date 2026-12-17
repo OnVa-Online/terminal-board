@@ -17,7 +17,7 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 
-// Step 5: installable page on the phone (local only: 127.0.0.1), "Mac injoignable" page offline.
+// Step 5: installable page on the phone (127.0.0.1, or HTTPS through `tailscale serve` with TB_TAILSCALE=1), "Mac injoignable" page offline.
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {

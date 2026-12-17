@@ -4,8 +4,9 @@
  * - Host allow-list on every route (page, /api/state, SSE, writes). Without it, DNS rebinding lets
  *   any web page open in Firefox read the board (prompts, projects, agenda) and call the write
  *   routes: the browser treats `evil.example` resolving to 127.0.0.1 as its own origin.
- *   Allowed: 127.0.0.1, localhost and [::1] on the board's port, nothing else (local-only build:
- *   no remote access, no tunnel name).
+ *   Allowed: 127.0.0.1, localhost and [::1] on the board's port. With TB_TAILSCALE=1 only, also
+ *   this Mac's Tailscale name (`tailscale serve`, HTTPS, devices of the user's tailnet), read at
+ *   run time with `tailscale status`: no name is stored anywhere.
  * - Unsafe methods (POST, DELETE…): an `Origin` header, when present, must name an allowed host;
  *   `Sec-Fetch-Site: cross-site` is refused. A missing Origin is allowed: the Claude Code hook and
  *   `scripts/service.sh` (curl) send none, and a browser always sends one on a POST.
@@ -60,24 +61,71 @@ export function checkRequest(r: RequestInfo, allowed: (host: string) => boolean,
   return { ok: true };
 }
 
-/** The allowed hosts: loopback on the board's port, and nothing else. */
+/**
+ * The allowed hosts: loopback on the port, plus (`readName` given, TB_TAILSCALE=1) the Tailscale name
+ * read with `tailscale status`. Without `readName`, loopback only and nothing is ever spawned.
+ * The name is read at start; an unknown `*.ts.net` host triggers one more reading, at most once a
+ * minute, so a hostile request cannot make the server spawn processes in a loop.
+ */
 export class HostList {
   private loopback: Set<string>;
+  private tailnet: string | null = null;
+  private readAt = -Infinity;
+  private reading: Promise<void> | null = null;
+  private readName: (() => Promise<string | null>) | null;
+  private now: () => number;
+  private minGapMs: number;
 
-  constructor(port: number) {
+  constructor(port: number, readName: (() => Promise<string | null>) | null = null, opts: { now?: () => number; minGapMs?: number } = {}) {
     this.loopback = loopbackHosts(port);
+    this.readName = readName;
+    this.now = opts.now ?? Date.now;
+    this.minGapMs = opts.minGapMs ?? 60_000;
   }
 
   get loopbackSet(): Set<string> {
     return this.loopback;
   }
 
-  has = (host: string): boolean => this.loopback.has(host);
+  has = (host: string): boolean => this.loopback.has(host) || (this.tailnet !== null && host === this.tailnet);
 
-  allows(host: string | undefined): boolean {
-    return !!host && this.has(normHost(host));
+  /** Reads the Tailscale name now unless one reading is under way or was done less than a minute ago. */
+  refresh(): Promise<void> {
+    if (!this.readName) return Promise.resolve();
+    if (this.reading) return this.reading;
+    if (this.now() - this.readAt < this.minGapMs) return Promise.resolve();
+    this.readAt = this.now();
+    this.reading = this.readName()
+      .then((name) => {
+        if (name) this.tailnet = normHost(name);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.reading = null;
+      });
+    return this.reading;
+  }
+
+  /** `has`, with one rate-limited re-reading of the Tailscale name for an unknown `*.ts.net` host. */
+  async allows(host: string | undefined): Promise<boolean> {
+    if (!host) return false;
+    const h = normHost(host);
+    if (this.has(h)) return true;
+    if (!this.readName || !h.endsWith(".ts.net")) return false;
+    await this.refresh();
+    return this.has(h);
   }
 }
+
+/** `https://name.tailnet.ts.net/` → `name.tailnet.ts.net`. */
+export const hostOfUrl = (url: string | null): string | null => {
+  if (!url) return null;
+  try {
+    return normHost(new URL(url).host);
+  } catch {
+    return null;
+  }
+};
 
 /** A header value as it may be logged: printable ASCII, 80 characters at most. */
 export const loggable = (v: string | undefined) => (v === undefined ? "-" : v.replace(/[^\x20-\x7e]/g, "?").slice(0, 80));

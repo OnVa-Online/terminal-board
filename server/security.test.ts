@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkRequest, HostList, loggable, loopbackHosts, normHost, originHost } from "./guard.ts";
+import { checkRequest, HostList, hostOfUrl, loggable, loopbackHosts, normHost, originHost } from "./guard.ts";
 import { oneLine, VaultWriter, yamlString } from "./vaultwrite.ts";
 import { cleanAnswer, cleanLine } from "./projectcreate.ts";
 
 // Security refactor (15/11).
 
-// Local-only build: a tunnel or LAN name is refused like any foreign host.
+// Local by default: a tunnel or LAN name is refused like any foreign host (TB_TAILSCALE=1: see below).
 const TS = "mac.example-tailnet.ts.net";
 const loop = loopbackHosts(4317);
 const allowed = (h: string) => loop.has(h);
@@ -60,14 +60,47 @@ test("guard: helpers", () => {
   assert.equal(originHost("https://a.ts.net"), "a.ts.net");
   assert.equal(originHost("file:///x"), null);
   assert.equal(originHost("garbage"), null);
+  assert.equal(hostOfUrl(`https://${TS}/`), TS);
+  assert.equal(hostOfUrl(null), null);
   assert.equal(loggable("a\nbé" + "x".repeat(100)).length, 80);
   assert.ok(!/\n/.test(loggable("a\nb")));
 });
 
-test("HostList: loopback on the board's port only", () => {
+test("HostList (TB_TAILSCALE=1): the Tailscale name is read again for an unknown *.ts.net host, at most once a minute", async () => {
+  let t = 0;
+  let reads = 0;
+  let name: string | null = null;
+  const list = new HostList(4317, async () => (reads++, name), { now: () => t });
+  await list.refresh();
+  assert.equal(reads, 1);
+  assert.equal(await list.allows("127.0.0.1:4317"), true);
+  assert.equal(await list.allows("evil.example"), false);
+  assert.equal(reads, 1, "a non ts.net host never triggers a reading");
+  name = TS;
+  assert.equal(await list.allows(TS), false, "less than a minute after the last reading");
+  assert.equal(reads, 1);
+  t = 61_000;
+  assert.equal(await list.allows(TS), true);
+  assert.equal(reads, 2);
+  assert.equal(await list.allows("other.ts.net"), false);
+  assert.equal(reads, 2);
+});
+
+test("guard: with the Tailscale name allowed (TB_TAILSCALE=1), Host and Origin checks still hold", () => {
+  const withTs = (h: string) => loop.has(h) || h === TS;
+  assert.deepEqual(checkRequest(req({ host: TS }), withTs, loop), { ok: true });
+  assert.deepEqual(checkRequest(req({ host: `${TS}:443` }), withTs, loop), { ok: true });
+  assert.deepEqual(checkRequest(req({ method: "POST", path: "/api/tasks", host: TS, origin: `https://${TS}` }), withTs, loop), { ok: true });
+  assert.deepEqual(checkRequest(req({ method: "POST", path: "/api/tasks", host: TS, origin: "https://evil.example" }), withTs, loop), { ok: false, reason: "origin" });
+  assert.deepEqual(checkRequest(req({ host: "other.example-tailnet.ts.net" }), withTs, loop), { ok: false, reason: "host" });
+  assert.deepEqual(checkRequest(req({ method: "POST", path: "/api/hooks/claude", host: TS }), withTs, loop), { ok: false, reason: "hook" });
+});
+
+test("HostList without TB_TAILSCALE: never reads a name, *.ts.net refused", async () => {
   const list = new HostList(4317);
-  for (const h of ["127.0.0.1:4317", "localhost:4317", "[::1]:4317", "Localhost:4317"]) assert.equal(list.allows(h), true, h);
-  for (const h of [TS, "evil.example", "127.0.0.1:4318", "0.0.0.0:4317", "", undefined]) assert.equal(list.allows(h), false, String(h));
+  await list.refresh();
+  assert.equal(await list.allows(TS), false);
+  assert.equal(await list.allows("127.0.0.1:4317"), true);
 });
 
 test("text cleaners: control characters and U+2028/2029 never reach a note", () => {

@@ -1,5 +1,5 @@
 // Terminal Board service worker (step 5): makes the page installable and shows
-// a plain "Mac unreachable" page when the local server is down. Nothing else is
+// a plain "Mac unreachable" page when the Mac is off, out of the tailnet, or the server is down. Nothing else is
 // cached: the board is live data, and /api/* (SSE included) always goes to the network.
 // v2 (21/11): the retry script moved out of offline.html (CSP), so both files are cached.
 const CACHE = "tb-offline-v2";

@@ -10,7 +10,8 @@ import { config, paths } from "./config.ts";
 import { Board, type TaskAction } from "./state.ts";
 import { focusTerminal } from "./focus.ts";
 import { cacheControlFor, wantsPageFallback } from "./static.ts";
-import { checkRequest, HostList, loggable, logLimiter } from "./guard.ts";
+import { readPublicUrl } from "./alerts.ts";
+import { checkRequest, HostList, hostOfUrl, loggable, logLimiter } from "./guard.ts";
 import type { KanbanColumn } from "./types.ts";
 
 // ~/.terminal-board (time, usage, history, intent, logs) is readable by this user only.
@@ -26,12 +27,15 @@ const app = new Hono();
 
 // Security refactor (15/11), see guard.ts: Host allow-list (DNS rebinding), Origin check on writes,
 // loopback-only hook, real body cap (a chunked request has no content-length), response headers.
-const hosts = new HostList(config.port);
+// Local only by default; TB_TAILSCALE=1 adds this Mac's Tailscale name (read at run time, never stored).
+const hosts = new HostList(config.port, config.tailscaleEnabled ? async () => hostOfUrl(await readPublicUrl()) : null);
+void hosts.refresh();
 const warn = logLimiter();
 
 app.use("*", async (c, next) => {
   const host = c.req.header("host");
   const info = { method: c.req.method, path: c.req.path, host, origin: c.req.header("origin"), fetchSite: c.req.header("sec-fetch-site") };
+  await hosts.allows(host);
   const v = checkRequest(info, hosts.has, hosts.loopbackSet);
   if (!v.ok) {
     warn(`[guard] refused (${v.reason}) ${info.method} ${loggable(info.path)} host=${loggable(host)} origin=${loggable(info.origin)}`);
@@ -59,7 +63,7 @@ app.use(
       frameAncestors: ["'none'"],
     },
     xFrameOptions: "DENY",
-    // Plain HTTP on 127.0.0.1 only: no HSTS.
+    // Plain HTTP on 127.0.0.1; HTTPS (TB_TAILSCALE=1) is Tailscale's business.
     strictTransportSecurity: false,
   }),
 );

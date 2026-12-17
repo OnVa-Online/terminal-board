@@ -309,7 +309,7 @@ export class Board {
     week: { start: "", total: 0, clients: 0, perso: 0, none: 0, byProject: [], noneByKind: [], noneToday: 0, noneApps: null },
     agenda: emptyAgenda(),
     billing: emptyBilling(),
-    alerts: { enabled: false, dryRun: false, error: "starting", lastSentAt: null },
+    alerts: { enabled: false, dryRun: false, error: "starting", lastSentAt: null, publicUrl: null },
     concentration: {
       intent: { current: null, last: null, today: { blocks: 0, on: 0, off: 0 }, driftMinutes: config.driftMinutes, durations: config.intentDurations, reviewHour: config.reviewHour },
       switches: { today: { switches: 0, byHour: Array.from({ length: 24 }, () => 0), longest: null, current: null }, week: [], minRun: config.switchMinRun },

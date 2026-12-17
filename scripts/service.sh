@@ -43,7 +43,7 @@ wait_up() {
 # TB_* variables set when `install` runs are written into the LaunchAgent (TB_VAULT, TB_DRIVE…).
 tb_env() {
   local v
-  for v in TB_VAULT TB_PORT TB_DRIVE TB_BILLING TB_REGISTER TB_DATA_DIR TB_NTFY TB_NTFY_DRY TB_NTFY_TASKS; do
+  for v in TB_VAULT TB_PORT TB_TAILSCALE TB_DRIVE TB_BILLING TB_REGISTER TB_DATA_DIR TB_NTFY TB_NTFY_SERVER TB_NTFY_DRY TB_NTFY_TASKS; do
     [ -n "${!v:-}" ] && printf '    <key>%s</key>\n    <string>%s</string>\n' "$v" "${!v}"
   done
   return 0
@@ -147,6 +147,7 @@ case "${1:-}" in
         if (d?.windowTitles === "unknown") console.log("  · Titres des fenêtres (Accessibilité) : pas encore lus (lus seulement quand une autre app que Ghostty est devant)");
         else line(d?.windowTitles === "ok", "Titres des fenêtres (Accessibilité)", d?.windowTitles ?? "inconnu");
         line(st.alerts.enabled && !st.alerts.error, "Alertes ntfy", st.alerts.error ?? (st.alerts.dryRun ? "essai" : "actives"));
+        line(!!st.alerts.publicUrl, "Lien Tailscale des alertes", st.alerts.publicUrl ? "trouvé" : "absent (TB_TAILSCALE=1 et tailscale serve)");
       });'
     ;;
   logs)

@@ -2,12 +2,13 @@
 
 **Un tableau de bord local pour travailler avec plusieurs agents de code en même temps sans perdre le fil.**
 
-Quand on fait du « vibe coding » avec cinq ou six terminaux ouverts (Claude Code dans l'un, Codex dans un autre, un serveur de dev ailleurs), on finit par ne plus savoir quelle session travaille, laquelle attend une réponse depuis dix minutes, et sur quel projet on était censé avancer. Terminal Board est une page web qui tourne **sur votre Mac seulement** et répond à ces questions d'un coup d'œil :
+Quand on fait du « vibe coding » avec cinq ou six terminaux ouverts (Claude Code dans l'un, Codex dans un autre, un serveur de dev ailleurs), on finit par ne plus savoir quelle session travaille, laquelle attend une réponse depuis dix minutes, et sur quel projet on était censé avancer. Terminal Board est une page web qui tourne **sur votre Mac** et répond à ces questions d'un coup d'œil, sur l'ordinateur ou, si vous l'activez, sur votre téléphone :
 
 - **Quels terminaux tournent, et dans quel état ?** Chaque session Claude Code, Codex, OpenCode, Antigravity CLI ou Mistral Vibe ouverte dans Ghostty est affichée avec son état (« travaille », « au repos », « t'attend »), sa dernière demande, le début de sa réponse, son projet et son coût estimé. Un bouton « Aller au terminal » met la bonne fenêtre au premier plan.
 - **Sur quoi je suis censé travailler ?** On choisit un « projet du moment » pour un bloc de 25, 50 ou 90 minutes. La page suit le temps passé dessus, signale les dérives (dix minutes de suite sur un autre projet) et sonne à la fin du bloc.
 - **Où en sont mes projets ?** Le kanban est lu dans un vault Obsidian (Focus, En cours, En attente, En pause, Clos), avec les tâches de chaque projet, l'agenda du jour, les créneaux libres, les documents récents et les devis et factures en attente.
 - **Qu'ai-je fait aujourd'hui ?** Le Bilan rassemble le temps par projet, les tâches faites, les blocs, les changements de contexte et le coût des tokens (jour, semaine, mois).
+- **Une session m'attend pendant que je suis loin du Mac ?** En option, la page s'ouvre sur le téléphone par [Tailscale](https://tailscale.com) et une notification [ntfy](https://ntfy.sh) prévient qu'une session attend une réponse.
 
 > Projet personnel, partagé tel quel : pas de support ni de feuille de route garantie. Interface en français. Les captures ci-dessous ont été faites sur un **vault de démonstration** (projets, tâches, rendez-vous et sessions fictifs).
 
@@ -41,20 +42,32 @@ La journée en six chiffres, ce qui a été fait (lu dans les journaux des proje
 
 ![Vue Bilan](docs/screenshots/bilan.png)
 
-### Sur téléphone ou fenêtre étroite
+### Sur le téléphone
 
-La page s'adapte aux écrans étroits (une colonne, boutons plus grands). Dans cette version, elle n'est servie qu'au Mac lui-même (voir « Local seulement »).
+La page s'adapte aux écrans étroits : une colonne, gros boutons, la bande « t'attend » toujours visible en haut. Elle s'installe sur l'écran d'accueil comme une application. Voir [Sur le téléphone (facultatif)](#sur-le-téléphone-facultatif) pour l'activer.
 
-<img src="docs/screenshots/mobile-faire.png" alt="Vue Faire sur un écran étroit" width="320">
+| Faire | Terminaux | Planifier (thème sombre) |
+|---|---|---|
+| <img src="docs/screenshots/mobile-faire.png" alt="Vue Faire sur téléphone" width="260"> | <img src="docs/screenshots/mobile-terminaux.png" alt="Vue Terminaux sur téléphone : une session t'attend" width="260"> | <img src="docs/screenshots/mobile-planifier.png" alt="Vue Planifier sur téléphone, thème sombre" width="260"> |
 
-## Local seulement
+## Local par défaut, téléphone en option
 
-Cette version publique ne tourne qu'en local, sans aucun accès depuis l'extérieur :
+Sans réglage, le board ne sort pas du Mac :
 
 - Le serveur écoute sur `127.0.0.1` et ne répond qu'aux noms locaux (`127.0.0.1`, `localhost`, `[::1]` sur son port). Toute autre adresse est refusée, même si elle pointe vers le Mac.
 - Les écritures (boutons de la page) refusent toute requête venue d'un autre site, ce qui protège contre le DNS rebinding : une page web ouverte dans le navigateur ne peut ni lire le board ni écrire dans le vault.
-- Aucun appel réseau et aucun appel à une IA. La seule exception est **coupée par défaut** : des notifications sur téléphone par [ntfy](https://ntfy.sh), à texte fixe (« Maison Orée : une session t'attend »), jamais le contenu d'une conversation. On les active avec `TB_NTFY=1` et un sujet rangé dans le trousseau macOS.
-- Aucun secret dans le dépôt. Les demandes et réponses lues dans les sessions restent en mémoire : elles ne sont jamais écrites sur le disque ni envoyées.
+- Aucun appel réseau, aucun appel à une IA.
+
+Deux options, coupées par défaut, ouvrent l'accès au téléphone :
+
+| Option | Ce qu'elle fait | Ce qui sort du Mac |
+|---|---|---|
+| `TB_TAILSCALE=1` | ajoute le nom Tailscale du Mac (`mon-mac.mon-reseau.ts.net`) aux adresses acceptées, pour ouvrir la page depuis le téléphone | rien : le trafic reste dans votre réseau Tailscale, chiffré |
+| `TB_NTFY=1` | envoie des notifications par ntfy | un texte fixe avec le nom du projet (« Maison Orée : une session t'attend »), jamais le contenu d'une conversation, un titre ou un chemin |
+
+**Aucun secret dans le dépôt.** Le nom Tailscale du Mac est lu au démarrage par `tailscale status`, jamais écrit nulle part. Le sujet ntfy (qui fait office de mot de passe) reste dans le trousseau macOS. Les demandes et réponses lues dans les sessions restent en mémoire : jamais écrites sur le disque, jamais envoyées.
+
+**À savoir avant d'activer Tailscale** : tout appareil de votre réseau Tailscale pourra lire le board (dernières demandes aux agents comprises) et utiliser ses boutons, donc écrire dans le vault. Si vous partagez des appareils ou des nœuds avec d'autres personnes, limitez l'accès au Mac par les règles d'accès (ACL) de Tailscale. Les protections contre les autres sites restent actives.
 
 ## Ce que le board lit, et ce qu'il écrit
 
@@ -156,6 +169,34 @@ python3 scripts/claude-hook.py uninstall   # le retire
 
 Le hook ne peut rien approuver ni refuser : il prévient seulement le board, sur `127.0.0.1`.
 
+### Sur le téléphone (facultatif)
+
+**1. Ouvrir la page par Tailscale**
+
+1. Installez [Tailscale](https://tailscale.com/download) sur le Mac et sur le téléphone, connectés au même compte.
+2. Activez HTTPS et les noms MagicDNS dans la console d'administration de Tailscale (une fois).
+3. Lancez le board avec `TB_TAILSCALE=1` (pour le service : `TB_TAILSCALE=1 TB_VAULT=… scripts/service.sh install`).
+4. Publiez la page dans votre réseau Tailscale, une fois (le réglage survit aux redémarrages) :
+   ```sh
+   tailscale serve --bg http://127.0.0.1:4317
+   ```
+5. Sur le téléphone, ouvrez `https://<nom-du-mac>.<votre-reseau>.ts.net/` (le nom exact s'affiche avec `tailscale status`), puis « Ajouter à l'écran d'accueil » dans le menu du navigateur.
+
+Le Mac éteint, en veille ou hors de Tailscale, la page affiche « Mac injoignable » et se recharge seule dès qu'il répond.
+
+**2. Recevoir les notifications ntfy**
+
+1. Installez l'application [ntfy](https://ntfy.sh) sur le téléphone.
+2. Choisissez un sujet long et aléatoire (sur le serveur public ntfy.sh, quiconque connaît le sujet peut lire les messages) :
+   ```sh
+   TOPIC="tb-$(openssl rand -hex 12)"
+   security add-generic-password -a terminal-board -s ntfy-topic -w "$TOPIC"
+   echo "$TOPIC"   # à saisir une fois dans l'application ntfy (« S'abonner »)
+   ```
+3. Lancez le board avec `TB_NTFY=1`. `scripts/service.sh check` dit si les alertes sont actives et si le lien Tailscale a été trouvé.
+
+Les notifications : une session vous attend depuis 30 secondes (pas pendant que vous êtes au clavier dans un terminal), dérive pendant un bloc, fin d'un bloc minuté, tâche validée qui attend un créneau libre (`TB_NTFY_TASKS=0` pour couper celle-ci). Avec `TB_TAILSCALE=1`, toucher la notification ouvre la page. `TB_NTFY_DRY=1` les écrit dans le journal du serveur au lieu de les envoyer ; `TB_NTFY_SERVER` désigne votre propre serveur ntfy.
+
 ## Réglages
 
 | Variable | Rôle | Par défaut |
@@ -166,7 +207,11 @@ Le hook ne peut rien approuver ni refuser : il prévient seulement le board, sur
 | `TB_BILLING` | Devis et factures (`Devis/<Client>/`, `Factures/<Client>/`, noms de fichiers seulement) | `~/Drive/ADMIN/Billing` |
 | `TB_REGISTER` | Registre des devis et factures (Markdown) | `<vault>/registre-devis-factures.md` |
 | `TB_DATA_DIR` | Données locales du board | `~/.terminal-board` |
+| `TB_TAILSCALE` | `1` pour accepter le nom Tailscale du Mac (accès depuis le téléphone) | coupé |
 | `TB_NTFY` | `1` pour activer les notifications ntfy | coupé |
+| `TB_NTFY_SERVER` | serveur ntfy | `https://ntfy.sh` |
+| `TB_NTFY_TASKS` | `0` pour couper la notification « tâche validée » | active avec `TB_NTFY` |
+| `TB_NTFY_DRY` | `1` pour journaliser les notifications sans les envoyer | coupé |
 
 Fichiers de configuration (non suivis par git) :
 

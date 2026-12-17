@@ -488,4 +488,6 @@ export type AlertsState = {
   /** Why alerts are off ("disabled": no TB_NTFY=1, "no-topic"), or the last send error. */
   error: string | null;
   lastSentAt: string | null;
+  /** Page URL used as the click target (Tailscale, TB_TAILSCALE=1), when known. */
+  publicUrl: string | null;
 };
