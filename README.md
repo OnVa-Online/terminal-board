@@ -1,41 +1,160 @@
 # Terminal Board
 
-Page web **locale** qui montre en direct les terminaux Ghostty d'un Mac : sessions d'agents de code (Claude Code, Codex, OpenCode, Antigravity CLI, Mistral Vibe) au travail, au repos ou en attente d'une réponse, projet de chaque terminal, sessions fermées du jour, bouton « Aller au terminal ». Elle y ajoute le kanban des projets d'un vault Obsidian, le temps passé par projet, l'agenda de Calendrier, le coût estimé des tokens et un « projet du moment » minuté.
+**Un tableau de bord local pour travailler avec plusieurs agents de code en même temps sans perdre le fil.**
 
-> Projet personnel, partagé tel quel : pas de support ni de feuille de route garantie. Interface en français.
+Quand on fait du « vibe coding » avec cinq ou six terminaux ouverts (Claude Code dans l'un, Codex dans un autre, un serveur de dev ailleurs), on finit par ne plus savoir quelle session travaille, laquelle attend une réponse depuis dix minutes, et sur quel projet on était censé avancer. Terminal Board est une page web qui tourne **sur votre Mac seulement** et répond à ces questions d'un coup d'œil :
+
+- **Quels terminaux tournent, et dans quel état ?** Chaque session Claude Code, Codex, OpenCode, Antigravity CLI ou Mistral Vibe ouverte dans Ghostty est affichée avec son état (« travaille », « au repos », « t'attend »), sa dernière demande, le début de sa réponse, son projet et son coût estimé. Un bouton « Aller au terminal » met la bonne fenêtre au premier plan.
+- **Sur quoi je suis censé travailler ?** On choisit un « projet du moment » pour un bloc de 25, 50 ou 90 minutes. La page suit le temps passé dessus, signale les dérives (dix minutes de suite sur un autre projet) et sonne à la fin du bloc.
+- **Où en sont mes projets ?** Le kanban est lu dans un vault Obsidian (Focus, En cours, En attente, En pause, Clos), avec les tâches de chaque projet, l'agenda du jour, les créneaux libres, les documents récents et les devis et factures en attente.
+- **Qu'ai-je fait aujourd'hui ?** Le Bilan rassemble le temps par projet, les tâches faites, les blocs, les changements de contexte et le coût des tokens (jour, semaine, mois).
+
+> Projet personnel, partagé tel quel : pas de support ni de feuille de route garantie. Interface en français. Les captures ci-dessous ont été faites sur un **vault de démonstration** (projets, tâches, rendez-vous et sessions fictifs).
+
+![Vue Faire : le projet du moment, son minuteur, ses tâches et ses sessions](docs/screenshots/faire.png)
+
+## Les quatre vues
+
+La page s'organise autour d'une journée de travail. Elle choisit seule la vue utile (Faire pendant un bloc, Bilan à partir de 18 h, Planifier sinon), et un clic sur les onglets reprend la main.
+
+### Terminaux
+
+Toutes les sessions d'agents, groupées par état. « T'attend » en tête : l'agent demande une autorisation ou pose une question. Pour chaque carte : la dernière demande (« toi ») et le début de la réponse, le projet, le modèle, le dossier et le coût de la session au tarif de l'API. Plus bas : l'application au premier plan, les apps graphiques utilisées récemment, les documents ouverts, les autres terminaux (serveurs, shells) et les sessions fermées dans la journée.
+
+| Clair | Sombre |
+|---|---|
+| ![Vue Terminaux](docs/screenshots/terminaux.png) | ![Vue Terminaux, thème sombre](docs/screenshots/terminaux-sombre.png) |
+
+### Planifier
+
+La question du jour et les propositions d'un agent « Manager » (voir plus bas), à valider, modifier ou écarter d'un clic ; la frise de la journée avec les rendez-vous et les créneaux libres comptés en blocs ; la semaine ; les projets en Focus, avec leur prochaine tâche et les boutons pour lancer un bloc ; le reste du kanban, replié.
+
+![Vue Planifier](docs/screenshots/planifier.png)
+
+### Faire
+
+Le projet du moment en grand : minuteur, minutes sur le projet, ailleurs et hors projet, tâches dans l'ordre (cocher « Fait » les passe au journal du projet), sessions du projet, documents récents, prochain rendez-vous. « Ailleurs » signale les autres projets qui ont une session en attente.
+
+### Bilan
+
+La journée en six chiffres, ce qui a été fait (lu dans les journaux des projets), le temps par projet en bloc et hors bloc, ce qui est à relancer, la préparation du lendemain, puis le détail : temps et tokens par jour, semaine, mois et projet, concentration, semaine, devis et factures.
+
+![Vue Bilan](docs/screenshots/bilan.png)
+
+### Sur téléphone ou fenêtre étroite
+
+La page s'adapte aux écrans étroits (une colonne, boutons plus grands). Dans cette version, elle n'est servie qu'au Mac lui-même (voir « Local seulement »).
+
+<img src="docs/screenshots/mobile-faire.png" alt="Vue Faire sur un écran étroit" width="320">
 
 ## Local seulement
 
-- Le serveur écoute sur `127.0.0.1` et ne répond qu'aux en-têtes `Host` locaux (`127.0.0.1`, `localhost`, `[::1]` sur son port). Les écritures refusent toute `Origin` étrangère et les requêtes `cross-site` (protection contre le DNS rebinding). Aucun accès distant n'est prévu.
-- Aucun appel réseau, aucun appel IA. Seule exception, **coupée par défaut** : des alertes push [ntfy](https://ntfy.sh) à texte fixe (« <projet> : une session t'attend »), activées par `TB_NTFY=1` et un sujet rangé dans le trousseau macOS (`security add-generic-password -a terminal-board -s ntfy-topic -w <sujet>`).
-- Aucun secret dans le dépôt. Les prompts et réponses lus dans les transcripts restent en mémoire, jamais écrits sur disque.
+Cette version publique ne tourne qu'en local, sans aucun accès depuis l'extérieur :
 
-## Ce que le board lit et écrit
+- Le serveur écoute sur `127.0.0.1` et ne répond qu'aux noms locaux (`127.0.0.1`, `localhost`, `[::1]` sur son port). Toute autre adresse est refusée, même si elle pointe vers le Mac.
+- Les écritures (boutons de la page) refusent toute requête venue d'un autre site, ce qui protège contre le DNS rebinding : une page web ouverte dans le navigateur ne peut ni lire le board ni écrire dans le vault.
+- Aucun appel réseau et aucun appel à une IA. La seule exception est **coupée par défaut** : des notifications sur téléphone par [ntfy](https://ntfy.sh), à texte fixe (« Maison Orée : une session t'attend »), jamais le contenu d'une conversation. On les active avec `TB_NTFY=1` et un sujet rangé dans le trousseau macOS.
+- Aucun secret dans le dépôt. Les demandes et réponses lues dans les sessions restent en mémoire : elles ne sont jamais écrites sur le disque ni envoyées.
 
-- **Terminaux et sessions : lecture seule.** Une seule action : mettre un terminal au premier plan. Rien n'est jamais tapé dans Ghostty ni dans une session.
-- Lecture : Ghostty (AppleScript), `~/.claude/` (registre des sessions, transcripts), `~/.codex/`, base d'OpenCode, `~/.gemini/antigravity-cli/`, `~/.vibe/`, base de Calendrier.app, dossiers de travail (noms de fichiers seulement).
-- Écriture : `~/.terminal-board/` (temps par projet, compteurs de tokens, projet du moment) et, dans le vault, seulement ce que l'utilisateur déclenche dans la page (une ligne ou un champ à la fois, refus si la note a changé, un commit `[board]` des seuls fichiers touchés, jamais de push).
+## Ce que le board lit, et ce qu'il écrit
+
+**Il ne tape jamais rien dans un terminal.** Sa seule action sur Ghostty : mettre un terminal au premier plan.
+
+Il **lit**, sans rien modifier :
+
+| Source | Pour quoi faire |
+|---|---|
+| Ghostty (AppleScript) | liste des terminaux : titre, dossier, processus |
+| `~/.claude/` | état des sessions Claude Code, dernière demande et réponse, tokens |
+| `~/.codex/` | idem pour Codex |
+| base d'OpenCode, `~/.gemini/antigravity-cli/`, `~/.vibe/` | idem pour OpenCode, Antigravity CLI, Mistral Vibe |
+| le vault Obsidian | projets, statuts, tâches, journaux, notes du Manager |
+| base de Calendrier.app | rendez-vous des 7 prochains jours (comptes Google synchronisés compris) |
+| dossier de travail, dossier de facturation | noms et dates des fichiers seulement, jamais leur contenu |
+| app au premier plan, clavier et souris | temps passé par projet (une minute compte si vous êtes là) |
+
+Il **écrit** :
+
+- dans `~/.terminal-board/` : le temps par projet et par jour, les compteurs de tokens par jour (jamais de texte), le projet du moment ;
+- dans le vault, **seulement quand vous cliquez** : déplacer une carte du kanban, cocher ou ajouter une tâche, valider une proposition, répondre à la question, créer un projet, noter « j'ai fait… ». Chaque écriture touche une ligne ou un champ, est refusée si la note a changé depuis sa lecture, ne supprime rien et donne un commit git `[board] …` des seuls fichiers touchés (jamais de push). Le board n'écrit jamais le `CLAUDE.md` ni l'`AGENTS.md` du vault.
 
 ## Prérequis
 
-- macOS, [Ghostty](https://ghostty.org), Node ≥ 23.6 (TypeScript exécuté directement).
-- Un vault Obsidian organisé ainsi (le board s'en accommode s'il manque des parties) :
-  - `Projects/<Projet>/<Projet>.md` : note d'entrée, `statut:` dans le frontmatter (`actif`, `attente`, `pause`, `clos`), section `## Tâches` facultative, journal `Projects/<Projet>/Journal <Projet>.md`.
-  - `Superviseur/` : notes d'état d'un agent « Manager » (`projets/etat-*.md`), propositions (`propositions.md`, `daily/brief-*.md`), réponses (`reponses/`), journal du board (`journal-board.md`).
-  - `Memory/Sessions/` : journaux de fin de session (facultatif).
+- **macOS** et le terminal **[Ghostty](https://ghostty.org)**.
+- **Node.js 23.6 ou plus récent** (le serveur exécute TypeScript directement) : `brew install node`.
+- **Un vault Obsidian** versionné avec git, organisé ainsi (il manque une partie ? la page affiche simplement moins de choses) :
 
-## Lancer
-
-```sh
-npm install
-TB_VAULT=~/Documents/MonVault npm start     # http://127.0.0.1:4317
-npm test                                     # tests unitaires (node:test)
-npm run typecheck
+```
+MonVault/
+├── CLAUDE.md                         section « Projets » : **Agence** (clients) et le reste (perso)
+├── Projects/
+│   └── Maison Orée/
+│       ├── Maison Orée.md            note d'entrée : `statut:` (actif, attente, pause, clos) et `## Tâches`
+│       └── Journal Maison Orée.md    « - 2026-12-17 — fait : … » ajouté à la fin
+├── Superviseur/                      notes de l'agent Manager (facultatif)
+│   ├── projets/etat-maison-oree.md   `focus: true`, `next_action`, `deadline`, `attente_de`…
+│   ├── daily/brief-2026-12-17.md     `## Question` et `## Propositions`
+│   ├── propositions.md
+│   └── reponses/                     réponses écrites depuis le board
+├── Memory/Sessions/                  journaux de fin de session (facultatif)
+└── registre-devis-factures.md        devis et factures (facultatif)
 ```
 
-Service launchd (toujours lancé) : `TB_VAULT=~/Documents/MonVault scripts/service.sh install`, puis `restart | status | check | logs | uninstall` ; les variables `TB_*` présentes à l'installation sont écrites dans le LaunchAgent. Les autorisations macOS (Automatisation de Ghostty, Accessibilité, Accès complet au disque pour Calendrier) sont demandées au premier lancement ; une autorisation manquante vide une partie de la page sans rien casser, `scripts/service.sh check` dit laquelle.
+Le « Manager » est un agent planifié (non fourni ici) qui écrit chaque matin un brief dans `Superviseur/` : priorités, une question à choix, des propositions de mise à jour des projets. Le board les affiche et applique ce que vous validez. Sans lui, le kanban, les tâches, le temps et les terminaux fonctionnent normalement.
 
-« T'attend » de Claude Code : hook `Notification` HTTP, installé à la main par `python3 scripts/claude-hook.py install` (sauvegarde de `~/.claude/settings.json`, `uninstall` le retire).
+Format d'une proposition (la phrase pour vous, les champs pour le board, sur une seule ligne) :
+
+```markdown
+- [ ] [Maison Orée] La maquette est validée : je propose de passer à l'étape 4, Recette. <!-- tb: etape=4; etape_nom="Recette" -->
+```
+
+## Installation
+
+```sh
+git clone https://github.com/OnVa-Online/terminal-board.git
+cd terminal-board
+npm install
+
+# Essai : la page se construit, puis le serveur démarre
+TB_VAULT=~/Documents/MonVault npm start
+# → ouvrir http://127.0.0.1:4317
+```
+
+Au premier lancement, macOS demande plusieurs autorisations pour `node` (ou pour le terminal qui le lance) :
+
+| Autorisation | Sans elle |
+|---|---|
+| Automatisation → Ghostty | aucun terminal listé |
+| Accessibilité | titre de la fenêtre au premier plan inconnu (temps par projet moins précis) |
+| Accès complet au disque | agenda vide (la base de Calendrier est protégée) |
+| Documents, dossiers cloud | vault ou documents illisibles |
+
+Une autorisation manquante ne fait rien planter : elle vide une partie de la page. Après en avoir donné une, relancez le serveur.
+
+### En service permanent (launchd)
+
+Pour que le board tourne en permanence, sans onglet de terminal ouvert :
+
+```sh
+TB_VAULT=~/Documents/MonVault scripts/service.sh install   # construit la page, crée le LaunchAgent, le démarre
+scripts/service.sh check     # ce que le board arrive à lire, partie par partie
+scripts/service.sh restart   # après une mise à jour du code
+scripts/service.sh logs      # dernières lignes des journaux
+scripts/service.sh uninstall
+```
+
+Les variables `TB_*` présentes au moment de `install` sont écrites dans le LaunchAgent. Les autorisations macOS appartiennent alors à `node` : macOS les redemande une fois.
+
+### « T'attend » pour Claude Code (facultatif)
+
+Claude Code signale une demande d'autorisation par un hook. Pour que le board la voie tout de suite :
+
+```sh
+python3 scripts/claude-hook.py install     # sauvegarde ~/.claude/settings.json, ajoute un hook HTTP local
+python3 scripts/claude-hook.py uninstall   # le retire
+```
+
+Le hook ne peut rien approuver ni refuser : il prévient seulement le board, sur `127.0.0.1`.
 
 ## Réglages
 
@@ -43,17 +162,27 @@ Service launchd (toujours lancé) : `TB_VAULT=~/Documents/MonVault scripts/servi
 |---|---|---|
 | `TB_VAULT` | Vault Obsidian | `~/Documents/Vault` |
 | `TB_PORT` | Port local | `4317` |
-| `TB_DRIVE` | Dossier de travail (`CLIENTS/*`, `PERSO/*`) suivi hors terminal | `~/Drive/WORK` |
-| `TB_BILLING` | Devis et factures (`Devis/<Client>/`, `Factures/<Client>/`, noms seulement) | `~/Drive/ADMIN/Billing` |
+| `TB_DRIVE` | Dossier de travail suivi hors terminal (`CLIENTS/<Projet>/`, `PERSO/<Projet>/`) | `~/Drive/WORK` |
+| `TB_BILLING` | Devis et factures (`Devis/<Client>/`, `Factures/<Client>/`, noms de fichiers seulement) | `~/Drive/ADMIN/Billing` |
 | `TB_REGISTER` | Registre des devis et factures (Markdown) | `<vault>/registre-devis-factures.md` |
 | `TB_DATA_DIR` | Données locales du board | `~/.terminal-board` |
-| `TB_NTFY` | `1` pour activer les alertes ntfy | coupé |
+| `TB_NTFY` | `1` pour activer les notifications ntfy | coupé |
 
-Rattachement dossier → projet et agenda → projet : copier `config/projects.example.json` en `config/projects.json` et `config/agenda.example.json` en `config/agenda.json` (non suivis par git). Tarifs des modèles pour le coût estimé : `config/prices.json`, mis à jour à la main.
+Fichiers de configuration (non suivis par git) :
 
-## Stack
+- `config/projects.json` : dossier → projet, quand le nom du dossier ne suffit pas (copier `config/projects.example.json`).
+- `config/agenda.json` : agendas à ignorer, mots d'un rendez-vous → projet (copier `config/agenda.example.json`).
+- `config/prices.json` : tarifs des modèles pour le coût estimé, à mettre à jour à la main.
 
-Serveur Node + TypeScript ([Hono](https://hono.dev)), flux SSE ; page Vite + React, polices embarquées.
+## Développement
+
+```sh
+npm run dev        # page reconstruite à chaque modification, serveur relancé
+npm test           # tests unitaires (node:test)
+npm run typecheck
+```
+
+Serveur Node + TypeScript ([Hono](https://hono.dev)), état diffusé en direct par SSE ; page Vite + React, polices embarquées (aucun appel réseau).
 
 ## Licence
 
